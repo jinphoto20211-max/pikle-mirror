@@ -7,4 +7,13 @@
         <item name="colorPrimary">@color/accent</item>
         <item name="colorOnPrimary">#1A0A12</item>
     </style>
+
+    <!-- 공기계 깨우기용 투명 액티비티 -->
+    <style name="Theme.PickleMirror.Wake" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

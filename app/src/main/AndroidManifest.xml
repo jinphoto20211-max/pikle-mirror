@@ -42,6 +42,17 @@
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProjection" />
 
+        <!-- 공기계: 화면 켜기·잠금 해제 보조 (투명) -->
+        <activity
+            android:name=".sender.WakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PickleMirror.Wake"
+            android:turnScreenOn="true" />
+
         <!-- 공기계: 접근성 기반 캡처/터치 (루트·PC 불필요) -->
         <service
             android:name=".sender.MirrorAccessibilityService"

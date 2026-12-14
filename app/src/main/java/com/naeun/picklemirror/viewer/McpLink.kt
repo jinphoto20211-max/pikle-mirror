@@ -58,6 +58,8 @@ class McpLink(private val prefs: Prefs) : Link {
     @Volatile
     private var stopped = false
 
+    private var onStatusSink: ((String) -> Unit)? = null
+
     override fun connect(onFrame: (Bitmap, Int, Int) -> Unit, onStatus: (String) -> Unit) {
         val url = endpoint()
         if (url.isEmpty()) {
@@ -65,6 +67,7 @@ class McpLink(private val prefs: Prefs) : Link {
             return
         }
         stopped = false
+        onStatusSink = onStatus
         scope.launch {
             onStatus("MCP 준비 중 · $url")
             initialize(onStatus)
@@ -126,8 +129,9 @@ class McpLink(private val prefs: Prefs) : Link {
             put("include_offscreen", false)
             put("include_hierarchy", false)
         }
-        val (result, _) = rpc("tools/call", toolParams("android_get_screen_state", args), ids.getAndIncrement())
+        val pair = rpc("tools/call", toolParams("android_get_screen_state", args), ids.getAndIncrement())
             ?: return null
+        val result = pair.first ?: return null
 
         val content = result.optJSONArray("content") ?: return null
         var bitmap: Bitmap? = null
@@ -199,6 +203,11 @@ class McpLink(private val prefs: Prefs) : Link {
         sendTool("android_type_append_text", JSONObject().apply {
             put("text", value.take(2000))
         })
+    }
+
+    override fun wake() {
+        // MCP 서버에는 화면 깨우기 도구가 없다. 홈을 누르면 잠금 화면을 지나 앱으로 돌아간다.
+        onStatusSink?.invoke("MCP 모드에서는 공기계 깨우기를 지원하지 않아요 (WebSocket 모드 권장)")
     }
 
     override fun close() {

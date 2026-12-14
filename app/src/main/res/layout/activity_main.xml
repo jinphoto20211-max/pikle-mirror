@@ -320,6 +320,14 @@
                     android:text="중지" />
             </LinearLayout>
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="※ 자동 잠금 해제: 공기계의 화면 잠금 방식을 '없음' 또는 '스와이프(드래그)'로 두는 것을 권장합니다. 메인폰이 연결되면 화면을 켜고 잠금을 걷어 내며, 연결이 끊기면 다시 화면이 꺼져 쉴 수 있습니다."
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+
             <Button
                 android:id="@+id/btnProjection"
                 android:layout_width="match_parent"

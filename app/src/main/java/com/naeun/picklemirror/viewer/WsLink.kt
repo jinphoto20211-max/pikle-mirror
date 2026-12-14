@@ -58,6 +58,8 @@ class WsLink(private val prefs: Prefs) : Link {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 onStatus("연결됨 · $url")
                 webSocket.send(queryJson("hello"))
+                // 연결되면 공기계 화면을 자동으로 깨운다.
+                webSocket.send(queryJson("wake"))
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -104,10 +106,10 @@ class WsLink(private val prefs: Prefs) : Link {
                 val name = obj.optString("name")
                 val w = obj.optInt("w")
                 val h = obj.optInt("h")
-                onStatus("연결됨 · $name ${w}x$h")
+                onStatusCb?.invoke("연결됨 · $name ${w}x$h")
             }
-            "status" -> onStatus(obj.optString("message"))
-            "error" -> onStatus("오류 · ${obj.optString("message")}")
+            "status" -> onStatusCb?.invoke(obj.optString("message"))
+            "error" -> onStatusCb?.invoke("오류 · ${obj.optString("message")}")
             "pong" -> Unit
         }
     }
@@ -133,6 +135,10 @@ class WsLink(private val prefs: Prefs) : Link {
         obj.put("type", "text")
         obj.put("text", value)
         send(obj.toString())
+    }
+
+    override fun wake() {
+        send(queryJson("wake"))
     }
 
     override fun close() {

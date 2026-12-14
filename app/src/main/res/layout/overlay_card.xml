@@ -141,6 +141,18 @@
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/btnWake"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="☀"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
+            <TextView
                 android:id="@+id/btnCollapse"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"

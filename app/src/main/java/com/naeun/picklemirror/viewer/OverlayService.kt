@@ -145,10 +145,13 @@ class OverlayService : Service() {
         link = null
         root?.let { view ->
             try {
-                if (view.isAttachedToWindow) wm.removeView(view)
+                if (view.isAttachedToWindow) {
+                    wm.removeView(view)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "removeView failed", e)
             }
+            Unit
         }
         root = null
         super.onDestroy()
@@ -321,6 +324,10 @@ class OverlayService : Service() {
         view.findViewById<View>(R.id.btnBack).setOnClickListener { link?.key("back") }
         view.findViewById<View>(R.id.btnHome).setOnClickListener { link?.key("home") }
         view.findViewById<View>(R.id.btnRecents).setOnClickListener { link?.key("recents") }
+        view.findViewById<View>(R.id.btnWake).setOnClickListener {
+            link?.wake()
+            lastStatus = "공기계 깨우기 요청"
+        }
         view.findViewById<View>(R.id.btnKeyboard).setOnClickListener {
             val showing = textRow?.visibility == View.VISIBLE
             setTextRowVisible(!showing)

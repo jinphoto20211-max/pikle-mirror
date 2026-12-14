@@ -23,5 +23,8 @@ interface Link {
     /** 포커스된 입력창에 글자 보내기 */
     fun text(value: String)
 
+    /** 공기계 화면 깨우기 + 잠금 해제 시도 */
+    fun wake()
+
     fun close()
 }

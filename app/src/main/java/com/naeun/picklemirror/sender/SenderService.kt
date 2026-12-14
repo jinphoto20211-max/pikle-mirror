@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
+import android.app.KeyguardManager
+import android.os.PowerManager
 import android.view.WindowManager
 import com.naeun.picklemirror.Notifs
 import com.naeun.picklemirror.Prefs
@@ -75,6 +77,12 @@ class SenderService : Service() {
     private var loopJob: Job? = null
     private var projection: ProjectionCapture? = null
 
+    /** 화면을 깨우는 8초짜리 펄스 */
+    private var wakePulse: PowerManager.WakeLock? = null
+
+    /** 메인폰이 연결돼 있는 동안 화면을 켜 둔다 */
+    private var keepAwake: PowerManager.WakeLock? = null
+
     private var lastFrameWidth = 0
     private var lastFrameHeight = 0
     private var lastAccessibilityCaptureAt = 0L
@@ -130,7 +138,7 @@ class SenderService : Service() {
     private fun buildNotification(): Notification {
         val text = when {
             !isRunning -> "대기 중 · 아래에서 '송신 시작'을 누르세요"
-            clientCount > 0 -> "송신 중 · 메인폰 $clientCount대 연결됨 · 포트 ${prefs.port}"
+            clientCount > 0 -> "송신 중 · 메인폰 ${clientCount}대 연결됨 · 포트 ${prefs.port}"
             else -> "송신 중 · 메인폰 연결 대기 · 포트 ${prefs.port}"
         }
         return Notifs.build(this, Notifs.CHANNEL_SENDER, "피클 미러 · 화면 송신", text, true)
@@ -155,7 +163,12 @@ class SenderService : Service() {
             port = port,
             onCountChanged = { count ->
                 clientCount = count
-                lastStatus = if (count > 0) "연결됨 · 메인폰 $count대" else "대기 중 · 포트 $port"
+                lastStatus = if (count > 0) "연결됨 · 메인폰 ${count}대" else "대기 중 · 포트 $port"
+                if (count > 0) {
+                    wakeDevice("connect")
+                } else {
+                    releaseWakeLocks()
+                }
                 refreshNotification()
             },
             onConnected = { sendHello() },
@@ -172,6 +185,7 @@ class SenderService : Service() {
     private fun shutdown() {
         loopJob?.cancel()
         loopJob = null
+        releaseWakeLocks()
         try {
             server?.stop()
         } catch (e: Exception) {
@@ -191,6 +205,7 @@ class SenderService : Service() {
     override fun onDestroy() {
         loopJob?.cancel()
         scope.cancel()
+        releaseWakeLocks()
         try {
             server?.stop()
         } catch (e: Exception) {
@@ -219,6 +234,7 @@ class SenderService : Service() {
                 val fps = prefs.fps.coerceIn(1, 20)
                 val interval = (1000L / fps)
                 try {
+                    if (clientCount > 0 && keepAwake?.isHeld != true) acquireKeepAwake()
                     captureFrame()?.let { jpeg -> srv.broadcastJpeg(jpeg) }
                 } catch (e: Exception) {
                     Log.w(TAG, "capture loop error", e)
@@ -327,7 +343,10 @@ class SenderService : Service() {
         val (sw, sh) = screenSize()
 
         when (type) {
+            "wake" -> wakeDevice("command")
+            "sleep" -> releaseWakeLocks()
             "tap" -> {
+                ensureAwake()
                 val nx = obj.optDouble("x", 0.5).toFloat()
                 val ny = obj.optDouble("y", 0.5).toFloat()
                 val px = (nx * sw).toInt().coerceIn(0, sw - 1)
@@ -336,6 +355,7 @@ class SenderService : Service() {
                 replyGesture("tap", px, py, ok, acc == null)
             }
             "swipe", "scroll" -> {
+                ensureAwake()
                 val x1 = (obj.optDouble("x1", 0.5).toFloat() * sw).toInt().coerceIn(0, sw - 1)
                 val y1 = (obj.optDouble("y1", 0.5).toFloat() * sh).toInt().coerceIn(0, sh - 1)
                 val x2 = (obj.optDouble("x2", 0.5).toFloat() * sw).toInt().coerceIn(0, sw - 1)
@@ -345,11 +365,13 @@ class SenderService : Service() {
                 replyGesture("swipe", x1, y1, ok, acc == null)
             }
             "key" -> {
+                ensureAwake()
                 val key = obj.optString("key").ifBlank { obj.optString("name") }
                 val ok = acc?.key(key) ?: false
                 sendStatus(if (ok) "key $key" else "key 실패(접근성 필요)")
             }
             "text" -> {
+                ensureAwake()
                 val value = obj.optString("text")
                 val ok = acc?.typeText(value) ?: false
                 sendStatus(if (ok) "텍스트 전송" else "텍스트 전송 실패(입력창 포커스/접근성 확인)")
@@ -381,6 +403,122 @@ class SenderService : Service() {
         json.put("type", "status")
         json.put("message", message)
         server?.sendTextToAll(json.toString())
+    }
+
+    // ------------------------------------------------------------ 화면 깨우기 / 잠금 해제
+
+    /** 제어 명령이 왔을 때 화면이 꺼져 있으면 먼저 깨운다. */
+    private fun ensureAwake() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        if (!pm.isInteractive) wakeDevice("control")
+    }
+
+    /**
+     * 화면 점등 + 잠금 해제 시도.
+     * 화면만 끄고 두도록 '없음'/'스와이프' 잠금을 쓰는 공기계에서 바로 쓸 수 있다.
+     */
+    private fun wakeDevice(reason: String) {
+        val pm = getSystemService(PowerManager::class.java)
+        val screenOn = pm?.isInteractive ?: true
+
+        if (pm != null && !screenOn) {
+            try {
+                val lock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                        PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                        PowerManager.ON_AFTER_RELEASE,
+                    "PikleMirror:Wake"
+                )
+                lock.setReferenceCounted(false)
+                lock.acquire(8000L)
+                val old = wakePulse
+                wakePulse = lock
+                try {
+                    if (old != null && old.isHeld) old.release()
+                } catch (e: Exception) {
+                    // 무시
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "wake lock failed", e)
+            }
+        }
+
+        if (clientCount > 0) acquireKeepAwake()
+
+        // 백그라운드 액티비티 시작이 막힌 기기에서는 그냥 실패한다 (기본 경로는 WakeLock + 스와이프).
+        try {
+            startActivity(
+                Intent(this, WakeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+        } catch (e: Exception) {
+            Log.d(TAG, "WakeActivity not started: ${e.message}")
+        }
+
+        scope.launch {
+            delay(if (screenOn) 200L else 900L)
+            unlockIfLocked()
+        }
+
+        lastStatus = if (screenOn) "화면 켜짐" else "화면 깨우는 중"
+        Log.i(TAG, "wake ($reason)")
+        refreshNotification()
+    }
+
+    /** 연결이 유지되는 동안은 화면이 저절로 꺼지지 않도록 잡아 둔다. */
+    private fun acquireKeepAwake() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        val current = keepAwake
+        if (current != null && current.isHeld) return
+        try {
+            val lock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "PikleMirror:Keep"
+            )
+            lock.setReferenceCounted(false)
+            lock.acquire(60L * 60L * 1000L)
+            keepAwake = lock
+        } catch (e: Exception) {
+            Log.w(TAG, "keep awake failed", e)
+        }
+    }
+
+    /** 마지막 메인폰이 끊기면 즉시 플어서 공기계가 다시 잠들게 한다. */
+    private fun releaseWakeLocks() {
+        try {
+            wakePulse?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            // 무시
+        }
+        wakePulse = null
+        try {
+            keepAwake?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            // 무시
+        }
+        keepAwake = null
+    }
+
+    /** 잠금 화면이 남아 있으면 접근성 스와이프로 한 번 걷어 본다. */
+    private fun unlockIfLocked() {
+        try {
+            val km = getSystemService(KeyguardManager::class.java) ?: return
+            if (!km.isKeyguardLocked) return
+            val acc = MirrorAccessibilityService.instance
+            if (acc == null) {
+                sendStatus("잠금 해제에는 공기계 접근성 서비스가 필요해요")
+                return
+            }
+            val (sw, sh) = screenSize()
+            val ok = acc.swipe(
+                (sw * 0.5f).toInt(),(sh * 0.85f).toInt(),
+                (sw * 0.5f).toInt(),(sh * 0.25f).toInt(),
+                260
+            )
+            sendStatus(if (ok) "잠금 해제 스와이프" else "잠금 해제 실패 · 화면 잠금을 '없음/스와이프'로 두세요")
+        } catch (e: Exception) {
+            Log.w(TAG, "unlock failed", e)
+        }
     }
 
     // ------------------------------------------------------------ 예비 캡처
