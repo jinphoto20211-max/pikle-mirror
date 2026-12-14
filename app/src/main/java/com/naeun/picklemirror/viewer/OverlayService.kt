@@ -19,6 +19,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.view.ContextThemeWrapper
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -181,8 +182,16 @@ class OverlayService : Service() {
     // ------------------------------------------------------------ 창 구성
 
     private fun attachOverlay() {
-        val inflater = LayoutInflater.from(this)
-        val view = inflater.inflate(R.layout.overlay_card, null)
+        val context = ContextThemeWrapper(this, R.style.Theme_PickleMirror)
+        val inflater = LayoutInflater.from(context)
+        val view = try {
+            inflater.inflate(R.layout.overlay_card, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "inflate failed", e)
+            lastStatus = "미니창 화면을 만들지 못했어요: ${e.message}"
+            stopSelf()
+            return
+        }
         root = view
 
         image = view.findViewById(R.id.screenImage)
