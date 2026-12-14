@@ -24,17 +24,9 @@
             android:paddingEnd="2dp">
 
             <TextView
-                android:id="@+id/statusDot"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:text="●"
-                android:textColor="@color/off"
-                android:textSize="9sp" />
-
-            <TextView
                 android:id="@+id/profileBadge"
-                android:layout_width="22dp"
+                android:layout_width="20dp"
+                android:layout_marginEnd="4dp"
                 android:layout_height="match_parent"
                 android:clickable="true"
                 android:focusable="true"

@@ -67,7 +67,6 @@ class OverlayService : Service() {
     private var imageHolder: View? = null
     private var frameStatus: TextView? = null
     private var titleName: TextView? = null
-    private var statusDot: TextView? = null
     private var profileBadge: TextView? = null
     private var navBar: View? = null
     private var textRow: View? = null
@@ -91,10 +90,8 @@ class OverlayService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             val fresh = SystemClock.elapsedRealtime() - lastFrameAt < 2500
-            statusDot?.setTextColor(
-                if (fresh) resources.getColor(R.color.ok, null)
-                else resources.getColor(R.color.off, null)
-            )
+            // 프레임이 오는 동안은 배지를 진하게, 끊기면 흐리게
+            profileBadge?.alpha = if (fresh) 1.0f else 0.45f
             if (!fresh && image?.drawable != null) {
                 frameStatus?.visibility = View.VISIBLE
                 frameStatus?.text = lastStatus
@@ -199,7 +196,6 @@ class OverlayService : Service() {
         imageHolder = view.findViewById(R.id.imageHolder)
         frameStatus = view.findViewById(R.id.frameStatus)
         titleName = view.findViewById(R.id.titleName)
-        statusDot = view.findViewById(R.id.statusDot)
         profileBadge = view.findViewById(R.id.profileBadge)
         navBar = view.findViewById(R.id.navBar)
         textRow = view.findViewById(R.id.textRow)
@@ -315,6 +311,7 @@ class OverlayService : Service() {
         }
         prefs.wsProfile = next
         profileBadge?.text = profileIcon(next)
+        profileBadge?.alpha = 1.0f
         lastStatus = "프로필 ${profileIcon(next)} 로 전환"
         restartLink()
     }
