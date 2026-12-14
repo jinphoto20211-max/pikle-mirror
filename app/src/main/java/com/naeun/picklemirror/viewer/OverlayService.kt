@@ -63,6 +63,8 @@ class OverlayService : Service() {
 
     private var root: View? = null
     private var image: ImageView? = null
+    private var imageHolder: View? = null
+    private var frameStatus: TextView? = null
     private var titleName: TextView? = null
     private var statusDot: TextView? = null
     private var navBar: View? = null
@@ -91,6 +93,10 @@ class OverlayService : Service() {
                 if (fresh) resources.getColor(R.color.ok, null)
                 else resources.getColor(R.color.off, null)
             )
+            if (!fresh && image?.drawable != null) {
+                frameStatus?.visibility = View.VISIBLE
+                frameStatus?.text = lastStatus
+            }
             main.postDelayed(this, 1000)
         }
     }
@@ -180,6 +186,8 @@ class OverlayService : Service() {
         root = view
 
         image = view.findViewById(R.id.screenImage)
+        imageHolder = view.findViewById(R.id.imageHolder)
+        frameStatus = view.findViewById(R.id.frameStatus)
         titleName = view.findViewById(R.id.titleName)
         statusDot = view.findViewById(R.id.statusDot)
         navBar = view.findViewById(R.id.navBar)
@@ -221,11 +229,11 @@ class OverlayService : Service() {
     }
 
     private fun applyImageSize() {
-        val iv = image ?: return
-        val lp = iv.layoutParams as? LinearLayout.LayoutParams ?: return
+        val holder = imageHolder ?: return
+        val lp = holder.layoutParams as? LinearLayout.LayoutParams ?: return
         lp.width = videoWidth
         lp.height = (videoWidth * aspectRatio).toInt().coerceAtLeast(dp(80))
-        iv.layoutParams = lp
+        holder.layoutParams = lp
     }
 
     private fun wireTitleBar(view: View) {
@@ -263,6 +271,7 @@ class OverlayService : Service() {
             videoWidth = dp(if (big) 320 else 150)
             btnSize?.text = if (big) "⤡" else "⤢"
             applyImageSize()
+            link?.setTargetWidth(videoWidth)
             lastStatus = if (big) "큰 창" else "작은 창"
         }
 
@@ -342,7 +351,7 @@ class OverlayService : Service() {
         }
         btnCollapse?.setOnClickListener {
             collapsed = !collapsed
-            image?.visibility = if (collapsed) View.GONE else View.VISIBLE
+            imageHolder?.visibility = if (collapsed) View.GONE else View.VISIBLE
             navBar?.visibility = if (collapsed) View.GONE else View.VISIBLE
             if (collapsed) setTextRowVisible(false)
             btnCollapse?.text = if (collapsed) "▴" else "▾"
@@ -379,6 +388,7 @@ class OverlayService : Service() {
     private fun startLink() {
         val mode = prefs.viewerMode
         val client: Link = if (mode == Prefs.MODE_MCP) McpLink(prefs) else WsLink(prefs)
+        client.setTargetWidth(videoWidth)
         link = client
         lastStatus = "연결 중"
         client.connect(
@@ -386,6 +396,11 @@ class OverlayService : Service() {
             onStatus = { message ->
                 lastStatus = message
                 Log.i(TAG, "link status: $message")
+                main.post {
+                    if (frameStatus?.visibility == View.VISIBLE) {
+                        frameStatus?.text = message
+                    }
+                }
             }
         )
     }
@@ -408,6 +423,7 @@ class OverlayService : Service() {
         main.post {
             val iv = image ?: return@post
             iv.setImageBitmap(bitmap)
+            frameStatus?.visibility = View.GONE
             if (Math.abs(newAspect - aspectRatio) > 0.02f) {
                 aspectRatio = newAspect
                 applyImageSize()

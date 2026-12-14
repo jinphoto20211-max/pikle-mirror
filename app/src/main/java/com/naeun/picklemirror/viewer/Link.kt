@@ -26,5 +26,8 @@ interface Link {
     /** 공기계 화면 깨우기 + 잠금 해제 시도 */
     fun wake()
 
+    /** 화면 표시 크기(px)에 맞춰 디코딩 크기를 조절한다 */
+    fun setTargetWidth(px: Int)
+
     fun close()
 }

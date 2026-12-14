@@ -60,6 +60,13 @@ class McpLink(private val prefs: Prefs) : Link {
 
     private var onStatusSink: ((String) -> Unit)? = null
 
+    @Volatile
+    private var targetWidth = 540
+
+    override fun setTargetWidth(px: Int) {
+        if (px > 0) targetWidth = px
+    }
+
     override fun connect(onFrame: (Bitmap, Int, Int) -> Unit, onStatus: (String) -> Unit) {
         val url = endpoint()
         if (url.isEmpty()) {
@@ -143,7 +150,7 @@ class McpLink(private val prefs: Prefs) : Link {
                     if (data.isNotEmpty()) {
                         try {
                             val bytes = Base64.decode(data, Base64.DEFAULT)
-                            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            bitmap = com.naeun.picklemirror.Images.decodeJpeg(bytes, targetWidth)
                         } catch (e: Exception) {
                             Log.w(TAG, "image decode failed", e)
                         }

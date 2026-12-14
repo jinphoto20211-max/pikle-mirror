@@ -77,13 +77,30 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/screenImage"
+        <FrameLayout
+            android:id="@+id/imageHolder"
             android:layout_width="160dp"
             android:layout_height="290dp"
-            android:background="#000000"
-            android:contentDescription="@string/app_name"
-            android:scaleType="fitCenter" />
+            android:background="#000000">
+
+            <ImageView
+                android:id="@+id/screenImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:contentDescription="@string/app_name"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/frameStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:padding="8dp"
+                android:text="연결 중…"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/navBar"

@@ -41,6 +41,13 @@ class WsLink(private val prefs: Prefs) : Link {
     private var onStatusCb: ((String) -> Unit)? = null
     private var closing = false
 
+    @Volatile
+    private var targetWidth = 540
+
+    override fun setTargetWidth(px: Int) {
+        if (px > 0) targetWidth = px
+    }
+
     override fun connect(onFrame: (Bitmap, Int, Int) -> Unit, onStatus: (String) -> Unit) {
         onFrameCb = onFrame
         onStatusCb = onStatus
@@ -67,7 +74,7 @@ class WsLink(private val prefs: Prefs) : Link {
                 decoding.set(true)
                 try {
                     val data = bytes.toByteArray()
-                    val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
+                    val bitmap = com.naeun.picklemirror.Images.decodeJpeg(data, targetWidth)
                     if (bitmap != null) {
                         val cb = onFrameCb
                         handler.post { cb?.invoke(bitmap, bitmap.width, bitmap.height) }
