@@ -14,15 +14,18 @@
 | 미니창 | 둥근 모서리 + 그림자 카드, 어두운 타이틀 바(기기 이름 · 크기 전환 ⤢ · 앱 설정 ⋯ · 닫기 ✕), 타이틀 바 드래그로 이동 |
 | 크기 | 작게(150dp) / 크게(320dp) 전환, 창 비율은 공기계 화면 비율에 맞춰 자동 |
 | 터치 | 창 안을 탭 → 공기계 탭, 끌기 → 스와이프 (정규화 좌표 0..1 전송) |
-| 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 접기 ▾ |
+| 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 접기 ▾ |
+| 자동 깨우기 | 연결 시 공기계 화면 점등(WakeLock 8초 펄스) → 투명 WakeActivity → 잠금이 남으면 접근성 스와이프 1회. 연결 유지 중엔 화면 켜 둠, 마지막 연결이 끊기면 즉시 해제해 다시 슬립 |
 | 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 JPEG 프레임 수신, JSON 명령 즉시 전송 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | 예비 캡처 | Android 10 이하 또는 접근성 캡처 실패 시 **MediaProjection** 폴백(보기 전용, 터치 제어는 접근성 필요) |
 
 ## 설치
 
-[Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 에서 `app-release.apk` 를 폰에서 바로 다운로드해 설치합니다.
-(출처를 알 수 없는 앱 설치 허용이 필요할 수 있습니다. release APK 는 debug 키로 서명되어 바로 설치됩니다.)
+**바로 다운로드:** [pikle-mirror-v0.1.0-mvp.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.0-mvp.apk) (폰에서 열어 설치)
+
+- [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
+- Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
 
 ## 1) 공기계 (송신) 설정
 
@@ -40,6 +43,12 @@
 3. 기기 이름(미니창 제목, 기본 `서브폰`), 연결 방식, 주소 입력
 4. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
 
+## 3) 자동 깨우기
+
+- 메인폰이 연결되면 공기계가 **자동으로 화면을 켜고 잠금 해제를 시도**합니다.
+- 공기계 **화면 잠금은 '없음' 또는 '스와이프(드래그)'를 권장**합니다. PIN·패턴·생체인식은 보안상 앱이 풀 수 없습니다.
+- 메인폰 하단 `☀` 버튼 또는 `{"type":"wake"}` 로도 깨울 수 있고, `{"type":"sleep"}` 으로 화면 유지 락을 풀 수 있습니다.
+
 ## 프로토콜 (직접 브리지를 만들 때)
 
 **공기계 → 메인폰**
@@ -53,6 +62,8 @@
 {"type":"swipe","x1":0.5,"y1":0.8,"x2":0.5,"y2":0.2,"duration":240}
 {"type":"key","key":"back"}          // back | home | recents | notifications
 {"type":"text","text":"안녕하세요"}
+{"type":"wake"}                        // 공기계 화면 켜기 + 잠금 해제 시도
+{"type":"sleep"}                       // 화면 유지 락 해제 (다시 슬립 가능)
 {"type":"config","fps":12,"quality":70,"maxWidth":720}
 ```
 
