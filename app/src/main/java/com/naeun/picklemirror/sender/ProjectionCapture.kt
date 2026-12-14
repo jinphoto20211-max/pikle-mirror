@@ -10,15 +10,22 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 예비 캡처 경로 (Android 10 이하이거나 접근성 캡처가 막혔을 때).
+ * MediaProjection 캡처 경로.
+ *
+ * 0.1.4 에서 이 경로가 **1순위 캡처**가 됐다 (접근성 캡처는 폴백).
+ *  - 화면 프레임 변환을 메인 스레드가 아니라 전용 HandlerThread 에서 한다 (메인 스레드 렉 방지).
+ *  - 뷰어가 12fps 로 보는데 원본이 60Hz 로 올라오면 그대로 다 변환하지 않고, 보낼 주기에 맞는
+ *    프레임만 변환하고 나머지는 즉시 버린다(버퍼는 바로 반환).
+ *  - 프레임은 항상 **최신 1장**만 보관한다. 인코딩이 밀리면 예전 프레임은 재활용해 버린다.
  *
  * 주의: 이 경로는 화면 "보기"만 된다. 터치 전달은 접근성 서비스가 필요하다.
- * 그리고 앱 재시작마다 사용자가 한 번씩 허용 팝업을 눌러야 한다.
  */
 class ProjectionCapture(private val context: Context) {
 
@@ -29,9 +36,19 @@ class ProjectionCapture(private val context: Context) {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var readerThread: HandlerThread? = null
 
+    /** 최신 프레임 1장. 소비자(grab)가 꺼내 가면 비워진다. */
+    private val frame = AtomicReference<Bitmap?>(null)
+
+    /**
+     * 이보다 촘촘한 화면 프레임은 변환하지 않고 버린다.
+     * SenderService 가 루프 주기(1000/fps)에 맞춰 갱신한다.
+     */
     @Volatile
-    private var lastBitmap: Bitmap? = null
+    var frameIntervalMs: Long = 70L
+
+    private var lastConvertAt = 0L
 
     @Volatile
     var width: Int = 0
@@ -68,6 +85,9 @@ class ProjectionCapture(private val context: Context) {
                 }
             }, Handler(Looper.getMainLooper()))
 
+            val thread = HandlerThread("pickle-projection").also { it.start() }
+            val handler = Handler(thread.looper)
+
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             val display = mp.createVirtualDisplay(
                 "pickle-mirror",
@@ -85,7 +105,12 @@ class ProjectionCapture(private val context: Context) {
                 } catch (e: Exception) {
                     null
                 } ?: return@setOnImageAvailableListener
+
                 try {
+                    // 보낼 주기보다 촘촘한 프레임은 변환 없이 버린다 (버퍼는 finally 에서 즉시 반환).
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastConvertAt < frameIntervalMs) return@setOnImageAvailableListener
+
                     val plane = image.planes[0]
                     val pixelStride = plane.pixelStride
                     val rowStride = plane.rowStride
@@ -94,9 +119,20 @@ class ProjectionCapture(private val context: Context) {
                     val padded = Bitmap.createBitmap(paddedWidth, h, Bitmap.Config.ARGB_8888)
                     plane.buffer.rewind()
                     padded.copyPixelsFromBuffer(plane.buffer)
-                    val cropped = Bitmap.createBitmap(padded, 0, 0, w, h)
-                    if (padded !== cropped) padded.recycle()
-                    lastBitmap = cropped
+                    val cropped = if (paddedWidth == w) {
+                        padded
+                    } else {
+                        Bitmap.createBitmap(padded, 0, 0, w, h).also { padded.recycle() }
+                    }
+                    lastConvertAt = SystemClock.elapsedRealtime()
+                    val old = frame.getAndSet(cropped)
+                    if (old != null && old !== cropped) {
+                        try {
+                            old.recycle()
+                        } catch (ignored: Exception) {
+                            // 무시
+                        }
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "frame convert failed", e)
                 } finally {
@@ -106,11 +142,12 @@ class ProjectionCapture(private val context: Context) {
                         // 무시
                     }
                 }
-            }, Handler(Looper.getMainLooper()))
+            }, handler)
 
             projection = mp
             imageReader = reader
             virtualDisplay = display
+            readerThread = thread
             width = w
             height = h
             Log.i(TAG, "projection started ${w}x$h")
@@ -122,12 +159,8 @@ class ProjectionCapture(private val context: Context) {
         }
     }
 
-    /** 가장 최근 프레임. 새 프레임이 없으면 null. */
-    fun grab(): Bitmap? {
-        val bmp = lastBitmap
-        lastBitmap = null
-        return bmp
-    }
+    /** 가장 최근 프레임. 새 프레임이 없으면 null. 반환한 Bitmap 은 호출한 쪽이 재활용한다. */
+    fun grab(): Bitmap? = frame.getAndSet(null)
 
     fun release() {
         try {
@@ -143,12 +176,25 @@ class ProjectionCapture(private val context: Context) {
         }
         imageReader = null
         try {
+            readerThread?.quitSafely()
+        } catch (e: Exception) {
+            // 무시
+        }
+        readerThread = null
+        try {
             projection?.stop()
         } catch (e: Exception) {
             // 무시
         }
         projection = null
-        lastBitmap = null
+        val old = frame.getAndSet(null)
+        if (old != null) {
+            try {
+                old.recycle()
+            } catch (ignored: Exception) {
+                // 무시
+            }
+        }
     }
 
     fun ageMs(): Long = SystemClock.elapsedRealtime()

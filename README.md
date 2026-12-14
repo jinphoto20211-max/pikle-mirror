@@ -21,11 +21,12 @@
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
-| 예비 캡처 | Android 10 이하 또는 접근성 캡처 실패 시 **MediaProjection** 폴백(보기 전용, 터치 제어는 접근성 필요) |
+| 예비 캡처 | **캡처 1순위는 MediaProjection**(화면 보기), 접근성은 폴백. 터치·키 제어는 접근성 서비스가 담당 |
+| 속도 (0.1.4) | 캡처(생산자)/인코딩·전송(소비자) 파이프라인 분리 + 최신 프레임 1장만 유지(밀리면 버림) · 터치 직후 50ms 에 다음 프레임 즉시 캡처 · 기본 `480px / 화질 50 / 12fps` |
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.1.3.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.3.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.1.4.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.4.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -100,7 +101,7 @@ GitHub Actions(`.github/workflows/build-apk.yml`)가 push 시 Debug/Release APK 
 
 ## 알려진 제약 (MVP)
 
-- 접근성 캡처는 시스템이 요청 간격을 제한하므로 **5~15fps** 수준입니다(기기·화면에 따라 다름).
+- 접근성 캡처는 시스템이 요청 간격을 제한하므로 **5~15fps** 수준입니다(기기·화면에 따라 다름). MediaProjection 을 허용하면 그 제한 없이 부드럽게 나가고, 접근성은 터치·키 제어용으로 쓰입니다.
 - 접근성 서비스가 꺼져 있으면 화면(MediaProjection 예비 캡처)은 보이지만 **터치 제어는 되지 않습니다**. 탭·스와이프·뒤로/홈은 접근성 서비스가 필요합니다.
 - 텍스트 보내기는 공기계에서 **입력창에 포커스가 있을 때** 동작합니다(포커스가 없으면 클립보드 복사).
 - 암호화되지 않은 `ws://`·`http://` 통신입니다. 같은 기기/사설망(Tailscale·Wi-Fi)에서만 쓰세요.

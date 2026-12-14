@@ -20,13 +20,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 /**
@@ -47,6 +50,15 @@ class SenderService : Service() {
         const val EXTRA_RESULT_DATA = "result_data"
 
         private const val NOTIF_ID = 21
+
+        /** 캡처 루프 fps 상한 (예전에는 20/24 로 묶여 있었다) */
+        private const val MAX_FPS = 24
+
+        /** 터치·키 직후 다음 캡처를 당길 때 기다리는 시간 */
+        private const val WAKE_CAPTURE_DELAY_MS = 50L
+
+        /** 프로젝션 화면이 멈춰 있을 때 마지막 프레임을 다시 보내는 간격 */
+        private const val KEEPALIVE_FRAME_MS = 1000L
 
         @Volatile
         var isRunning: Boolean = false
@@ -85,8 +97,32 @@ class SenderService : Service() {
 
     private var lastFrameWidth = 0
     private var lastFrameHeight = 0
-    private var lastAccessibilityCaptureAt = 0L
     private var emptyFrames = 0
+
+    // ---- 0.1.4 파이프라인 상태 -------------------------------------------------
+
+    /** 터치/키 직후 캡처 루프의 대기를 깨우는 신호. 여러 번 와도 1개로 합쳐진다. */
+    private val poke = Channel<Unit>(Channel.CONFLATED)
+
+    /** 아직 인코딩되지 않은 최신 원본 프레임 1장만 보관한다. 밀리면 오래된 것은 버린다. */
+    private val pendingFrame = AtomicReference<Bitmap?>(null)
+
+    /** 인코딩할 프레임이 준비됐다는 신호 */
+    private val frameReady = Channel<Unit>(Channel.CONFLATED)
+
+    private var encoderJob: Job? = null
+
+    /** 마지막으로 보낸 JPEG (화면이 멈춰 있을 때 1초마다 재전송) */
+    @Volatile
+    private var lastJpeg: ByteArray? = null
+    private var lastJpegAt = 0L
+
+    /** MediaProjection 이 마지막으로 프레임을 준 시각 (0 = 아직 한 장도 없음) */
+    private var lastProjectionFrameAt = 0L
+    private var projectionStartedAt = 0L
+
+    /** 접근성 캡처를 마지막으로 요청한 시각 (시스템이 너무 잦은 요청을 거절하므로 간격을 둡다) */
+    private var lastAccessibilityRequestAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -187,6 +223,10 @@ class SenderService : Service() {
     private fun shutdown() {
         loopJob?.cancel()
         loopJob = null
+        encoderJob?.cancel()
+        encoderJob = null
+        dropPendingFrame()
+        lastJpeg = null
         releaseWakeLocks()
         try {
             server?.stop()
@@ -206,6 +246,8 @@ class SenderService : Service() {
 
     override fun onDestroy() {
         loopJob?.cancel()
+        dropPendingFrame()
+        lastJpeg = null
         scope.cancel()
         releaseWakeLocks()
         try {
@@ -223,93 +265,209 @@ class SenderService : Service() {
 
     // ------------------------------------------------------------ 캡처 루프
 
+    /**
+     * 캡처(생산자)와 인코딩·전송(소비자)을 분리한다.
+     * 캡처는 1000/fps 간격으로 계속 돌고, 인코딩이 느리면 최신 프레임만 남기고 오래된 것은 버린다.
+     */
     private fun startLoop() {
         loopJob?.cancel()
+        startEncoder()
         loopJob = scope.launch {
             while (isActive) {
                 val srv = server
                 if (srv == null || srv.clientCount == 0) {
-                    delay(400)
+                    delay(300)
                     continue
                 }
                 val started = SystemClock.elapsedRealtime()
-                val fps = prefs.fps.coerceIn(1, 20)
-                val interval = (1000L / fps)
+                val fps = prefs.fps.coerceIn(1, MAX_FPS)
+                val interval = 1000L / fps
                 try {
                     if (clientCount > 0 && keepAwake?.isHeld != true) acquireKeepAwake()
-                    val jpeg = captureFrame()
-                    if (jpeg != null) {
+                    projection?.let { it.frameIntervalMs = interval }
+                    val bitmap = captureFrame()
+                    if (bitmap != null) {
                         emptyFrames = 0
-                        srv.broadcastJpeg(jpeg)
+                        offerFrame(bitmap)
                     } else {
-                        emptyFrames++
-                        if (emptyFrames == 20) {
-                            sendStatus("화면을 캡처할 수 없어요 · 공기계 접근성 서비스를 켜세요")
+                        // 프로젝션이 정상 동작 중인데 새 프레임이 없는 것(=정지 화면)은 오류가 아니다.
+                        val projectionHealthy = projection?.isRunning == true && lastProjectionFrameAt > 0L
+                        if (!projectionHealthy) {
+                            emptyFrames++
+                            if (emptyFrames == 40) {
+                                sendStatus("화면을 캡처할 수 없어요 · 공기계 접근성 서비스를 켜세요")
+                            }
                         }
+                        // 프로젝션은 화면 변화가 없으면 새 프레임을 주지 않는다.
+                        // 뷰어가 멈춘 것처럼 보이지 않게 1초에 한 번만 마지막 프레임을 다시 보낸다.
+                        keepAliveFrame(srv)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "capture loop error", e)
                 }
                 val spent = SystemClock.elapsedRealtime() - started
                 val wait = interval - spent
-                delay(if (wait < 20L) 20L else wait)
+                val idle = if (wait < 5L) 5L else wait
+                // 터치/키 직후에는 poke 가 들어와 기다리지 않고 바로 다음 프레임을 찍는다.
+                withTimeoutOrNull(idle) { poke.receive() }
             }
         }
     }
 
-    private suspend fun captureFrame(): ByteArray? {
-        val accUsed = tryAccessibilityCapture()
-        if (accUsed != null) return accUsed
-        return tryProjectionCapture()
-    }
-
-    private suspend fun tryAccessibilityCapture(): ByteArray? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val acc = MirrorAccessibilityService.instance ?: return null
-
-        // 너무 잦은 요청은 시스템이 거절하므로 최소 간격을 둔다.
-        val now = SystemClock.elapsedRealtime()
-        val sinceLast = now - lastAccessibilityCaptureAt
-        if (sinceLast in 0 until 90) delay(90 - sinceLast)
-        lastAccessibilityCaptureAt = SystemClock.elapsedRealtime()
-
-        val result = withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine<Pair<Bitmap?, Int>> { cont ->
-                acc.screenshot { bitmap, code ->
-                    if (cont.isActive) cont.resume(bitmap to code)
+    /** JPEG 인코딩과 WebSocket 쓰기를 캡처 루프에서 떼어낸 소비자 코루틴. */
+    private fun startEncoder() {
+        encoderJob?.cancel()
+        encoderJob = scope.launch(Dispatchers.Default) {
+            for (signal in frameReady) {
+                val bitmap = pendingFrame.getAndSet(null) ?: continue
+                try {
+                    deliverJpeg(encodeJpeg(bitmap))
+                } catch (e: Exception) {
+                    Log.w(TAG, "encode failed", e)
+                    try {
+                        bitmap.recycle()
+                    } catch (ignored: Exception) {
+                        // 이미 재활용됨
+                    }
                 }
             }
         }
-        val bitmap = result.first ?: return null
-        captureSource = "접근성"
-        lastFrameWidth = bitmap.width
-        lastFrameHeight = bitmap.height
-        return encodeJpeg(bitmap)
     }
 
-    private fun tryProjectionCapture(): ByteArray? {
-        val proj = projection ?: return null
-        val bitmap = proj.grab() ?: return null
-        captureSource = "MediaProjection"
-        lastFrameWidth = bitmap.width
-        lastFrameHeight = bitmap.height
-        return encodeJpeg(bitmap)
+    /** 최신 프레임 1장만 보관한다. 아직 인코딩 전인 예전 프레임은 재활용해 버린다. */
+    private fun offerFrame(bitmap: Bitmap) {
+        val dropped = pendingFrame.getAndSet(bitmap)
+        if (dropped != null && dropped !== bitmap) {
+            try {
+                dropped.recycle()
+            } catch (ignored: Exception) {
+                // 이미 재활용됨
+            }
+        }
+        frameReady.trySend(Unit)
     }
 
+    private fun deliverJpeg(jpeg: ByteArray) {
+        val srv = server ?: return
+        if (srv.clientCount == 0) return
+        lastJpeg = jpeg
+        lastJpegAt = SystemClock.elapsedRealtime()
+        srv.broadcastJpeg(jpeg)
+    }
+
+    /** 화면 변화가 없어 새 프레임이 없을 때, 1초에 한 번 마지막 프레임을 재전송한다. */
+    private fun keepAliveFrame(srv: MirrorWsServer) {
+        val jpeg = lastJpeg ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastJpegAt < KEEPALIVE_FRAME_MS) return
+        lastJpegAt = now
+        srv.broadcastJpeg(jpeg)
+    }
+
+    /** 터치/키/텍스트를 실행한 직후, 조금 뒤 바로 다음 프레임을 찍게 한다. */
+    private fun wakeLoopSoon(delayMs: Long = WAKE_CAPTURE_DELAY_MS) {
+        scope.launch {
+            delay(delayMs)
+            poke.trySend(Unit)
+        }
+    }
+
+    // ------------------------------------------------------------ 캡처
+
+    /**
+     * 캡처 우선순위: **MediaProjection → 접근성**.
+     * 프로젝션이 살아 있으면 느린 접근성 캡처로 떨어지지 않는다.
+     */
+    private suspend fun captureFrame(): Bitmap? {
+        val proj = projection
+        if (proj != null && proj.isRunning) {
+            val bitmap = proj.grab()
+            if (bitmap != null) {
+                lastProjectionFrameAt = SystemClock.elapsedRealtime()
+                setCaptureSource("MediaProjection")
+                noteFrameSize(bitmap)
+                return bitmap
+            }
+            // 화면 변화가 없어 새 프레임이 없는 경우 → 이번 주기는 건너뛴다.
+            // 단, 프로젝션이 시작 후 2.5초가 지나도 한 장도 못 줬다면 깨진 것으로 보고 접근성으로 대체한다.
+            val now = SystemClock.elapsedRealtime()
+            val neverWorked = lastProjectionFrameAt == 0L &&
+                projectionStartedAt > 0L && now - projectionStartedAt > 2500L
+            if (!neverWorked) return null
+            Log.w(TAG, "projection gives no frame · falling back to accessibility")
+        }
+        return tryAccessibilityCapture()
+    }
+
+    private fun noteFrameSize(bitmap: Bitmap) {
+        if (bitmap.width != lastFrameWidth || bitmap.height != lastFrameHeight) {
+            lastFrameWidth = bitmap.width
+            lastFrameHeight = bitmap.height
+        }
+    }
+
+    /** 캡처 방식이 바뀌면 뷰어에 한 번만 알린다 (프로젝션이 실제로 쓰이는지 확인용). */
+    private fun setCaptureSource(source: String) {
+        if (captureSource == source) return
+        captureSource = source
+        sendStatus("캡처 방식: $source")
+    }
+
+    private suspend fun tryAccessibilityCapture(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val acc = MirrorAccessibilityService.instance ?: return null
+
+        var bitmap: Bitmap? = null
+        // 먼저 바로 찍어 보고, "너무 빠른 요청(3)" 이면 90ms 간격만 맞춘 뒤 한 번만 더 시도한다.
+        // (예전에는 무조건 90ms 를 기다려서 매 프레임에 지연이 붙었다)
+        for (attempt in 0 until 2) {
+            lastAccessibilityRequestAt = SystemClock.elapsedRealtime()
+            val result = withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine<Pair<Bitmap?, Int>> { cont ->
+                    acc.screenshot { bmp, code ->
+                        if (cont.isActive) cont.resume(bmp to code)
+                    }
+                }
+            }
+            bitmap = result.first
+            if (bitmap != null) break
+            if (result.second != MirrorAccessibilityService.CAP_TOO_SOON) break
+            val since = SystemClock.elapsedRealtime() - lastAccessibilityRequestAt
+            delay(if (since < 90L) 90L - since else 40L)
+        }
+        val bmp = bitmap ?: return null
+        setCaptureSource("접근성")
+        noteFrameSize(bmp)
+        return bmp
+    }
+
+    /** 원본 크기를 유지한 JPEG 인코딩. 넘긴 Bitmap 은 이 함수가 재활용한다. */
     private fun encodeJpeg(bitmap: Bitmap): ByteArray {
         val maxWidth = prefs.maxWidth
         val quality = prefs.quality
-        val scaled = if (bitmap.width > maxWidth) {
-            val h = (bitmap.height.toFloat() * maxWidth / bitmap.width).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(bitmap, maxWidth, h, true)
-        } else {
-            bitmap
+        var scaled: Bitmap? = null
+        try {
+            if (bitmap.width > maxWidth) {
+                val h = (bitmap.height.toFloat() * maxWidth / bitmap.width).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(bitmap, maxWidth, h, true)
+            }
+            val out = ByteArrayOutputStream(if (quality >= 60) 64 * 1024 else 32 * 1024)
+            (scaled ?: bitmap).compress(Bitmap.CompressFormat.JPEG, quality, out)
+            return out.toByteArray()
+        } finally {
+            if (scaled != null && scaled !== bitmap) {
+                try {
+                    scaled.recycle()
+                } catch (ignored: Exception) {
+                    // 무시
+                }
+            }
+            try {
+                bitmap.recycle()
+            } catch (ignored: Exception) {
+                // 무시
+            }
         }
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        if (scaled !== bitmap) scaled.recycle()
-        bitmap.recycle()
-        return out.toByteArray()
     }
 
     // ------------------------------------------------------------ 화면 크기
@@ -363,6 +521,8 @@ class SenderService : Service() {
                 val px = (nx * sw).toInt().coerceIn(0, sw - 1)
                 val py = (ny * sh).toInt().coerceIn(0, sh - 1)
                 val ok = acc?.tap(px, py) ?: false
+                // 화면이 바뀌자마자 뷰어에 보이도록 다음 캡처를 당긴다.
+                wakeLoopSoon()
                 replyGesture("tap", px, py, ok, acc == null)
             }
             "swipe", "scroll" -> {
@@ -373,18 +533,22 @@ class SenderService : Service() {
                 val y2 = (obj.optDouble("y2", 0.5).toFloat() * sh).toInt().coerceIn(0, sh - 1)
                 val duration = obj.optInt("duration", 240)
                 val ok = acc?.swipe(x1, y1, x2, y2, duration) ?: false
+                // 스와이프 관성·화면 전환이 끝날 즈음 한 번 더 찍는다.
+                wakeLoopSoon(duration.toLong().coerceIn(60L, 1000L) + 40L)
                 replyGesture("swipe", x1, y1, ok, acc == null)
             }
             "key" -> {
                 ensureAwake()
                 val key = obj.optString("key").ifBlank { obj.optString("name") }
                 val ok = acc?.key(key) ?: false
+                wakeLoopSoon()
                 sendStatus(if (ok) "key $key" else "key 실패(접근성 필요)")
             }
             "text" -> {
                 ensureAwake()
                 val value = obj.optString("text")
                 val ok = acc?.typeText(value) ?: false
+                wakeLoopSoon()
                 sendStatus(if (ok) "텍스트 전송" else "텍스트 전송 실패(입력창 포커스/접근성 확인)")
             }
             "hello" -> sendHello()
@@ -547,6 +711,16 @@ class SenderService : Service() {
         keepAwake = null
     }
 
+    /** 아직 인코딩되지 않은 프레임이 있으면 재활용해 버린다. */
+    private fun dropPendingFrame() {
+        val bmp = pendingFrame.getAndSet(null) ?: return
+        try {
+            bmp.recycle()
+        } catch (ignored: Exception) {
+            // 무시
+        }
+    }
+
     /** 잠금 화면이 남아 있으면 접근성 스와이프로 한 번 걷어 본다. */
     private fun unlockIfLocked() {
         try {
@@ -576,6 +750,8 @@ class SenderService : Service() {
         // Android 14 부터는 getMediaProjection() 전에 mediaProjection 타입 포그라운드 서비스가
         // 이미 떠 있어야 한다. 순서를 반드시 지킨다.
         startForegroundInternal(dataSync = true, withProjection = true)
+        lastProjectionFrameAt = 0L
+        projectionStartedAt = SystemClock.elapsedRealtime()
         projection = ProjectionCapture(this).also { it.start(resultCode, data) }
         if (projection?.isRunning == true) {
             captureSource = "MediaProjection"

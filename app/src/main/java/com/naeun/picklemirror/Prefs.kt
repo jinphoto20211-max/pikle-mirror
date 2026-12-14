@@ -22,6 +22,16 @@ class Prefs(context: Context) {
         /** 미니창 투명도 허용 범위(%) */
         const val MIN_ALPHA = 30
         const val MAX_ALPHA = 100
+
+        /** 0.1.4 기본값 — 미니창(150~300dp)에 충분하고 디코딩·전송이 가볍다 */
+        const val DEFAULT_MAX_WIDTH = 480
+        const val DEFAULT_QUALITY = 50
+        const val DEFAULT_FPS = 12
+
+        /** 0.1.3 까지의 기본값 (마이그레이션 판단용) */
+        private const val OLD_MAX_WIDTH = 720
+        private const val OLD_QUALITY = 60
+        private const val OLD_FPS = 8
     }
 
     init {
@@ -32,6 +42,24 @@ class Prefs(context: Context) {
                 sp.edit().putString("ws_home", legacy).apply()
             }
         }
+        migratePerfDefaults()
+    }
+
+    /**
+     * 0.1.4 속도 기본값으로 한 번만 올린다.
+     *
+     * 설정 화면에서 값을 저장하면 예전 기본값(720/60/8)도 그대로 기록되기 때문에,
+     * '예전 기본값 그대로'인 항목만 새 기본값(480/50/12)으로 바꾼다.
+     * 사용자가 직접 고른 값(예: 화질 85, 20fps)은 건드리지 않는다.
+     */
+    private fun migratePerfDefaults() {
+        if (sp.getBoolean("perf_defaults_v2", false)) return
+        val edit = sp.edit()
+        if (sp.getInt("max_width", OLD_MAX_WIDTH) == OLD_MAX_WIDTH) edit.putInt("max_width", DEFAULT_MAX_WIDTH)
+        if (sp.getInt("quality", OLD_QUALITY) == OLD_QUALITY) edit.putInt("quality", DEFAULT_QUALITY)
+        if (sp.getInt("fps", OLD_FPS) == OLD_FPS) edit.putInt("fps", DEFAULT_FPS)
+        edit.putBoolean("perf_defaults_v2", true)
+        edit.apply()
     }
 
     var viewerName: String
@@ -71,15 +99,15 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("mcp_token", v.trim()).apply()
 
     var fps: Int
-        get() = sp.getInt("fps", 8)
+        get() = sp.getInt("fps", DEFAULT_FPS)
         set(v) = sp.edit().putInt("fps", v.coerceIn(1, 30)).apply()
 
     var quality: Int
-        get() = sp.getInt("quality", 60)
+        get() = sp.getInt("quality", DEFAULT_QUALITY)
         set(v) = sp.edit().putInt("quality", v.coerceIn(20, 95)).apply()
 
     var maxWidth: Int
-        get() = sp.getInt("max_width", 720)
+        get() = sp.getInt("max_width", DEFAULT_MAX_WIDTH)
         set(v) = sp.edit().putInt("max_width", v.coerceIn(360, 1440)).apply()
 
     var big: Boolean

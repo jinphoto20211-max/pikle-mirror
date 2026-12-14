@@ -36,6 +36,9 @@ class MirrorAccessibilityService : AccessibilityService() {
         /** 캡처 실패 코드 (AccessibilityService 의 ERROR_TAKE_SCREENSHOT_* 값) */
         const val CAP_OK = 0
         const val CAP_TOO_SOON = 3
+
+        /** 스레드 핸드오프 없이 준 스레드 위에서 바로 콜백을 실행한다 (매 프레임 할당 없음). */
+        private val inlineExecutor = java.util.concurrent.Executor { it.run() }
     }
 
     override fun onServiceConnected() {
@@ -66,22 +69,32 @@ class MirrorAccessibilityService : AccessibilityService() {
      */
     @RequiresApi(Build.VERSION_CODES.R)
     fun screenshot(callback: (Bitmap?, Int) -> Unit) {
-        val executor = java.util.concurrent.Executor { it.run() }
         try {
             takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                executor,
+                inlineExecutor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         var bitmap: Bitmap? = null
+                        var buffer: android.hardware.HardwareBuffer? = null
                         try {
-                            val buffer = screenshot.hardwareBuffer
-                            val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
-                            bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
-                            buffer.close()
+                            val hb = screenshot.hardwareBuffer
+                            buffer = hb
+                            // 하드웨어 비트맵은 JPEG 압축을 못 하므로 ARGB_8888 로 한 번 복사한다.
+                            val wrapped = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                            if (wrapped != null) {
+                                bitmap = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                            }
                         } catch (e: Exception) {
                             Log.w(TAG, "screenshot wrap failed", e)
                             bitmap = null
+                        } finally {
+                            // 실패해도 버퍼는 반드시 닫는다 (안 닫으면 다음 캡처가 밀린다).
+                            try {
+                                buffer?.close()
+                            } catch (e: Exception) {
+                                // 무시
+                            }
                         }
                         callback(bitmap, CAP_OK)
                     }
