@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">피클 미러</string>
+    <string name="acc_service_label">피클 미러 화면 송신</string>
+    <string name="acc_service_desc">공기계 화면을 메인폰 미니창으로 보내고, 메인폰의 터치를 공기계로 전달합니다.</string>
+    <string name="acc_service_summary">화면 캡처 · 터치/스와이프 · 뒤로/홈/최근앱</string>
+</resources>

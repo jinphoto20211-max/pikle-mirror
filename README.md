@@ -1,0 +1,80 @@
+# 피클 미러 (Pickle Mirror)
+
+메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (1단계 MVP)
+
+- APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
+- 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
+  (Android 11+ `AccessibilityService.takeScreenshot()` → MediaProjection 승인 팝업 없이 연속 캡처)
+
+## 기능
+
+| 구분 | 내용 |
+|---|---|
+| 미니창 | 둥근 모서리 + 그림자 카드, 어두운 타이틀 바(기기 이름 · 크기 전환 ⤢ · 앱 설정 ⋯ · 닫기 ✕), 타이틀 바 드래그로 이동 |
+| 크기 | 작게(150dp) / 크게(320dp) 전환, 창 비율은 공기계 화면 비율에 맞춰 자동 |
+| 터치 | 창 안을 탭 → 공기계 탭, 끌기 → 스와이프 (정규화 좌표 0..1 전송) |
+| 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 접기 ▾ |
+| 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 JPEG 프레임 수신, JSON 명령 즉시 전송 |
+| 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
+| 예비 캡처 | Android 10 이하 또는 접근성 캡처 실패 시 **MediaProjection** 폴백(보기 전용, 터치 제어는 접근성 필요) |
+
+## 설치
+
+[Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 에서 `app-release.apk` 를 폰에서 바로 다운로드해 설치합니다.
+(출처를 알 수 없는 앱 설치 허용이 필요할 수 있습니다. release APK 는 debug 키로 서명되어 바로 설치됩니다.)
+
+## 1) 공기계 (송신) 설정
+
+1. APK 설치 → **공기계 (송신)** 탭
+2. **[접근성 서비스 켜기 (1회)]** → 설정 → 접근성 → 설치된 앱 → **피클 미러 화면 송신** 켜기
+3. **[송신 시작]** → 내장 WebSocket 서버가 열립니다(기본 포트 `8765`)
+4. 화면에 표시되는 주소(예: `ws://100.64.0.5:8765`)를 메인폰에 입력
+   - 두 폰이 같은 Wi-Fi면 `192.168.x.x`, Tailscale이면 `100.x.x.x`
+   - 서버는 `0.0.0.0` 에 열리므로 Tailscale/Wi-Fi 어느 쪽으로도 접속됩니다
+
+## 2) 메인폰 (뷰어) 설정
+
+1. APK 설치 → **메인폰 (보기)** 탭
+2. **[표시 권한]** → '다른 앱 위에 표시' 허용
+3. 기기 이름(미니창 제목, 기본 `서브폰`), 연결 방식, 주소 입력
+4. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
+
+## 프로토콜 (직접 브리지를 만들 때)
+
+**공기계 → 메인폰**
+- 바이너리 프레임 = JPEG 한 장
+- 텍스트: `{"type":"hello","name":"서브폰","w":1080,"h":2400,"fps":8,"source":"접근성"}`
+- 텍스트: `{"type":"status","message":"..."}`, `{"type":"pong"}`
+
+**메인폰 → 공기계** (좌표는 모두 화면 기준 정규화 0..1)
+```json
+{"type":"tap","x":0.42,"y":0.77}
+{"type":"swipe","x1":0.5,"y1":0.8,"x2":0.5,"y2":0.2,"duration":240}
+{"type":"key","key":"back"}          // back | home | recents | notifications
+{"type":"text","text":"안녕하세요"}
+{"type":"config","fps":12,"quality":70,"maxWidth":720}
+```
+
+**모드 B (MCP)** 도구 호출
+
+| 용도 | 도구 | 인자 |
+|---|---|---|
+| 화면 | `android_get_screen_state` | `{"include_screenshot":true,"annotate":false}` → `image/jpeg` base64 + `screen:WxH` |
+| 탭 | `android_tap` | `{"x":540,"y":1200}` (픽셀) |
+| 스와이프 | `android_swipe` | `{"x1":..,"y1":..,"x2":..,"y2":..,"duration":300}` |
+| 텍스트 | `android_type_append_text` | `{"text":"..."}` |
+| 시스템 키 | `android_press_back` / `android_press_home` / `android_press_recents` | `{}` |
+
+## 빌드
+
+GitHub Actions(`.github/workflows/build-apk.yml`)가 push 시 Debug/Release APK 를 만들고 아티팩트로 올립니다.
+로컬 빌드는 JDK 17 + Android SDK 34 로 `gradle assembleRelease`.
+
+## 알려진 제약 (MVP)
+
+- 접근성 캡처는 시스템이 요청 간격을 제한하므로 **5~15fps** 수준입니다(기기·화면에 따라 다름).
+- 접근성 서비스가 꺼져 있으면 화면(MediaProjection 예비 캡처)은 보이지만 **터치 제어는 되지 않습니다**. 탭·스와이프·뒤로/홈은 접근성 서비스가 필요합니다.
+- 텍스트 보내기는 공기계에서 **입력창에 포커스가 있을 때** 동작합니다(포커스가 없으면 클립보드 복사).
+- 암호화되지 않은 `ws://`·`http://` 통신입니다. 같은 기기/사설망(Tailscale·Wi-Fi)에서만 쓰세요.
+- 화면 녹화 방지(FLAG_SECURE) 앱은 캡처가 검게 나옵니다.

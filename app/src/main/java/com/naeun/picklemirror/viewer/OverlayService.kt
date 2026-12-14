@@ -1,0 +1,418 @@
+package com.naeun.picklemirror.viewer
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.naeun.picklemirror.MainActivity
+import com.naeun.picklemirror.Notifs
+import com.naeun.picklemirror.Prefs
+import com.naeun.picklemirror.R
+
+/**
+ * 메인폰에서 도는 플로팅 오버레이 뷰어.
+ *
+ * 카드형 창(둥근 모서리 + 그림자)을 띄우고, 안에 공기계 화면을 그린다.
+ *  - 타이틀 바 드래그로 이동
+ *  - 크기 버튼으로 작게/크게
+ *  - 창 안을 탭/드래그하면 공기계로 터치·스와이프 전송
+ *  - 하단 바: 뒤로 / 홈 / 최근앱 / 키보드 / 접기
+ */
+class OverlayService : Service() {
+
+    companion object {
+        private const val TAG = "PickleMirrorOverlay"
+
+        const val ACTION_STOP = "com.naeun.picklemirror.STOP_OVERLAY"
+        const val ACTION_RESTART = "com.naeun.picklemirror.RESTART_OVERLAY"
+
+        private const val NOTIF_ID = 11
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var lastStatus: String = "대기 중"
+            private set
+    }
+
+    private lateinit var wm: WindowManager
+    private lateinit var prefs: Prefs
+    private lateinit var params: WindowManager.LayoutParams
+    private val main = Handler(Looper.getMainLooper())
+
+    private var root: View? = null
+    private var image: ImageView? = null
+    private var titleName: TextView? = null
+    private var statusDot: TextView? = null
+    private var navBar: View? = null
+    private var textRow: View? = null
+    private var textInput: EditText? = null
+    private var btnSize: TextView? = null
+    private var btnCollapse: TextView? = null
+
+    private var link: Link? = null
+
+    private var big = false
+    private var videoWidth = 0
+    private var aspectRatio = 2.22f
+    private var lastFrameAt = 0L
+    private var collapsed = false
+
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+    private var moved = false
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val fresh = SystemClock.elapsedRealtime() - lastFrameAt < 2500
+            statusDot?.setTextColor(
+                if (fresh) resources.getColor(R.color.ok, null)
+                else resources.getColor(R.color.off, null)
+            )
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        Notifs.ensureChannel(this, Notifs.CHANNEL_VIEWER, "피클 미러 보기")
+        startForegroundCompat()
+        isRunning = true
+
+        if (!Settings.canDrawOverlays(this)) {
+            lastStatus = "'다른 앱 위에 표시' 권한이 필요해요"
+            stopSelf()
+            return
+        }
+
+        big = prefs.big
+        videoWidth = dp(if (big) 320 else 150)
+        wm = getSystemService(WindowManager::class.java)
+        attachOverlay()
+        startLink()
+        main.postDelayed(tick, 1000)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RESTART -> {
+                restartLink()
+                return START_STICKY
+            }
+        }
+        // 이미 떠 있는데 다시 시작 요청이 오면 설정을 다시 읽고 재연결
+        if (root != null) restartLink()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        main.removeCallbacks(tick)
+        try {
+            link?.close()
+        } catch (e: Exception) {
+            // 무시
+        }
+        link = null
+        root?.let { view ->
+            try {
+                if (view.isAttachedToWindow) wm.removeView(view)
+            } catch (e: Exception) {
+                Log.w(TAG, "removeView failed", e)
+            }
+        }
+        root = null
+        super.onDestroy()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = Notifs.build(
+            this,
+            Notifs.CHANNEL_VIEWER,
+            "피클 미러 · 미니창",
+            "공기계 화면을 보는 중",
+            true
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    // ------------------------------------------------------------ 창 구성
+
+    private fun attachOverlay() {
+        val inflater = LayoutInflater.from(this)
+        val view = inflater.inflate(R.layout.overlay_card, null)
+        root = view
+
+        image = view.findViewById(R.id.screenImage)
+        titleName = view.findViewById(R.id.titleName)
+        statusDot = view.findViewById(R.id.statusDot)
+        navBar = view.findViewById(R.id.navBar)
+        textRow = view.findViewById(R.id.textRow)
+        textInput = view.findViewById(R.id.textInput)
+        btnSize = view.findViewById(R.id.btnSize)
+        btnCollapse = view.findViewById(R.id.btnCollapse)
+
+        titleName?.text = prefs.viewerName
+        btnSize?.text = if (big) "⤡" else "⤢"
+
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(150)
+        }
+
+        try {
+            wm.addView(view, params)
+        } catch (e: Exception) {
+            Log.e(TAG, "addView failed", e)
+            lastStatus = "미니창을 띄우지 못했어요: ${e.message}"
+            stopSelf()
+            return
+        }
+
+        applyImageSize()
+        wireTitleBar(view)
+        wireImage()
+        wireButtons(view)
+    }
+
+    private fun applyImageSize() {
+        val iv = image ?: return
+        val lp = iv.layoutParams as? LinearLayout.LayoutParams ?: return
+        lp.width = videoWidth
+        lp.height = (videoWidth * aspectRatio).toInt().coerceAtLeast(dp(80))
+        iv.layoutParams = lp
+    }
+
+    private fun wireTitleBar(view: View) {
+        val titleBar = view.findViewById<View>(R.id.titleBar)
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        titleBar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = startX + (event.rawX - touchX).toInt()
+                    params.y = startY + (event.rawY - touchY).toInt()
+                    try {
+                        wm.updateViewLayout(root, params)
+                    } catch (e: Exception) {
+                        // 무시
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+
+        view.findViewById<View>(R.id.btnSize).setOnClickListener {
+            big = !big
+            prefs.big = big
+            videoWidth = dp(if (big) 320 else 150)
+            btnSize?.text = if (big) "⤡" else "⤢"
+            applyImageSize()
+            lastStatus = if (big) "큰 창" else "작은 창"
+        }
+
+        view.findViewById<View>(R.id.btnMenu).setOnClickListener {
+            try {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                // 무시
+            }
+        }
+
+        view.findViewById<View>(R.id.btnClose).setOnClickListener {
+            stopSelf()
+        }
+    }
+
+    private fun wireImage() {
+        image?.setOnTouchListener { v, event ->
+            val width = v.width.coerceAtLeast(1).toFloat()
+            val height = v.height.coerceAtLeast(1).toFloat()
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    downAt = System.currentTimeMillis()
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (Math.hypot(dx.toDouble(), dy.toDouble()) > dp(14).toDouble()) moved = true
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val nx = (event.x / width).coerceIn(0f, 1f)
+                    val ny = (event.y / height).coerceIn(0f, 1f)
+                    val elapsed = (System.currentTimeMillis() - downAt).toInt()
+                    if (!moved && elapsed < 600) {
+                        link?.tap(nx, ny)
+                    } else {
+                        val sx = (downX / width).coerceIn(0f, 1f)
+                        val sy = (downY / height).coerceIn(0f, 1f)
+                        link?.swipe(sx, sy, nx, ny, elapsed.coerceIn(120, 2500))
+                    }
+                    lastStatus = "터치 전송"
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun wireButtons(view: View) {
+        view.findViewById<View>(R.id.btnBack).setOnClickListener { link?.key("back") }
+        view.findViewById<View>(R.id.btnHome).setOnClickListener { link?.key("home") }
+        view.findViewById<View>(R.id.btnRecents).setOnClickListener { link?.key("recents") }
+        view.findViewById<View>(R.id.btnKeyboard).setOnClickListener {
+            val showing = textRow?.visibility == View.VISIBLE
+            setTextRowVisible(!showing)
+        }
+        view.findViewById<View>(R.id.btnSendText).setOnClickListener {
+            val value = textInput?.text?.toString().orEmpty()
+            if (value.isNotBlank()) {
+                link?.text(value)
+                textInput?.setText("")
+            }
+            setTextRowVisible(false)
+        }
+        btnCollapse?.setOnClickListener {
+            collapsed = !collapsed
+            image?.visibility = if (collapsed) View.GONE else View.VISIBLE
+            navBar?.visibility = if (collapsed) View.GONE else View.VISIBLE
+            if (collapsed) setTextRowVisible(false)
+            btnCollapse?.text = if (collapsed) "▴" else "▾"
+        }
+    }
+
+    private fun setTextRowVisible(show: Boolean) {
+        textRow?.visibility = if (show) View.VISIBLE else View.GONE
+        val flags = params.flags
+        params.flags = if (show) {
+            flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        try {
+            wm.updateViewLayout(root, params)
+        } catch (e: Exception) {
+            // 무시
+        }
+        val imm = getSystemService(InputMethodManager::class.java)
+        if (show) {
+            textInput?.post {
+                textInput?.requestFocus()
+                imm?.showSoftInput(textInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        } else {
+            imm?.hideSoftInputFromWindow(root?.windowToken, 0)
+            textInput?.clearFocus()
+        }
+    }
+
+    // ------------------------------------------------------------ 연결
+
+    private fun startLink() {
+        val mode = prefs.viewerMode
+        val client: Link = if (mode == Prefs.MODE_MCP) McpLink(prefs) else WsLink(prefs)
+        link = client
+        lastStatus = "연결 중"
+        client.connect(
+            onFrame = { bitmap, w, h -> onFrame(bitmap, w, h) },
+            onStatus = { message ->
+                lastStatus = message
+                Log.i(TAG, "link status: $message")
+            }
+        )
+    }
+
+    private fun restartLink() {
+        try {
+            link?.close()
+        } catch (e: Exception) {
+            // 무시
+        }
+        link = null
+        val name = prefs.viewerName
+        titleName?.text = name
+        startLink()
+    }
+
+    private fun onFrame(bitmap: Bitmap, w: Int, h: Int) {
+        lastFrameAt = SystemClock.elapsedRealtime()
+        val newAspect = if (w > 0) h.toFloat() / w.toFloat() else aspectRatio
+        main.post {
+            val iv = image ?: return@post
+            iv.setImageBitmap(bitmap)
+            if (Math.abs(newAspect - aspectRatio) > 0.02f) {
+                aspectRatio = newAspect
+                applyImageSize()
+            }
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    @Suppress("unused")
+    private fun toast(message: String) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
