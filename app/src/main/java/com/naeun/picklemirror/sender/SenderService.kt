@@ -86,6 +86,7 @@ class SenderService : Service() {
     private var lastFrameWidth = 0
     private var lastFrameHeight = 0
     private var lastAccessibilityCaptureAt = 0L
+    private var emptyFrames = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -235,7 +236,16 @@ class SenderService : Service() {
                 val interval = (1000L / fps)
                 try {
                     if (clientCount > 0 && keepAwake?.isHeld != true) acquireKeepAwake()
-                    captureFrame()?.let { jpeg -> srv.broadcastJpeg(jpeg) }
+                    val jpeg = captureFrame()
+                    if (jpeg != null) {
+                        emptyFrames = 0
+                        srv.broadcastJpeg(jpeg)
+                    } else {
+                        emptyFrames++
+                        if (emptyFrames == 20) {
+                            sendStatus("화면을 캡처할 수 없어요 · 공기계 접근성 서비스를 켜세요")
+                        }
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "capture loop error", e)
                 }

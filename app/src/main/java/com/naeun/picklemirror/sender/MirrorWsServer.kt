@@ -87,6 +87,18 @@ class MirrorWsServer(
     private val clients = CopyOnWriteArrayList<Client>()
 
     @Volatile
+    private var lastReportedCount = -1
+
+    /** 클라이언트 수가 '바뀔 때만' 콜백한다 (프레임마다 알림을 갱신하지 않도록). */
+    private fun reportCount() {
+        val n = clients.size
+        if (n != lastReportedCount) {
+            lastReportedCount = n
+            onCountChanged(n)
+        }
+    }
+
+    @Volatile
     private var running = false
 
     private var serverSocket: ServerSocket? = null
@@ -137,7 +149,7 @@ class MirrorWsServer(
         serverSocket = null
         for (c in clients) c.close()
         clients.clear()
-        onCountChanged(0)
+        reportCount()
     }
 
     fun broadcastJpeg(jpeg: ByteArray) {
@@ -149,7 +161,7 @@ class MirrorWsServer(
             }
             c.send(0x2, jpeg)
         }
-        onCountChanged(clients.size)
+        reportCount()
     }
 
     fun sendTextToAll(text: String) {
@@ -191,7 +203,7 @@ class MirrorWsServer(
             val c = Client(socket, output)
             client = c
             clients.add(c)
-            onCountChanged(clients.size)
+            reportCount()
             onConnected()
 
             loop@ while (running) {
@@ -206,7 +218,7 @@ class MirrorWsServer(
             Log.d(TAG, "client ended: ${e.message}")
         } finally {
             client?.let { clients.remove(it) }
-            onCountChanged(clients.size)
+            reportCount()
             try {
                 socket.close()
             } catch (e: Exception) {
