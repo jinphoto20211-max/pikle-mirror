@@ -37,7 +37,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inputDeviceName: EditText
     private lateinit var radioWs: RadioButton
     private lateinit var radioMcp: RadioButton
-    private lateinit var inputWs: EditText
+    private lateinit var inputWsHome: EditText
+    private lateinit var inputWsExt: EditText
+    private lateinit var radioHome: RadioButton
+    private lateinit var radioExt: RadioButton
+    private lateinit var radioAuto: RadioButton
     private lateinit var inputMcp: EditText
     private lateinit var inputMcpToken: EditText
     private lateinit var inputFps: EditText
@@ -94,7 +98,11 @@ class MainActivity : AppCompatActivity() {
         inputDeviceName = findViewById(R.id.inputDeviceName)
         radioWs = findViewById(R.id.radioWs)
         radioMcp = findViewById(R.id.radioMcp)
-        inputWs = findViewById(R.id.inputWs)
+        inputWsHome = findViewById(R.id.inputWsHome)
+        inputWsExt = findViewById(R.id.inputWsExt)
+        radioHome = findViewById(R.id.radioHome)
+        radioExt = findViewById(R.id.radioExt)
+        radioAuto = findViewById(R.id.radioAuto)
         inputMcp = findViewById(R.id.inputMcp)
         inputMcpToken = findViewById(R.id.inputMcpToken)
         inputFps = findViewById(R.id.inputFps)
@@ -121,6 +129,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStartSender).setOnClickListener { startSender() }
         findViewById<Button>(R.id.btnStopSender).setOnClickListener { stopSender() }
         findViewById<Button>(R.id.btnProjection).setOnClickListener { requestProjection() }
+
+        // 주소 스위치: 누르면 바로 저장하고, 미니창이 떠 있으면 새 주소로 재연결
+        radioHome.setOnClickListener { switchProfile(Prefs.PROFILE_HOME) }
+        radioExt.setOnClickListener { switchProfile(Prefs.PROFILE_EXT) }
+        radioAuto.setOnClickListener { switchProfile(Prefs.PROFILE_AUTO) }
+        radioWs.setOnClickListener { savePrefs() }
+        radioMcp.setOnClickListener { savePrefs() }
 
         loadPrefs()
         selectTab(viewer = true)
@@ -150,7 +165,13 @@ class MainActivity : AppCompatActivity() {
     private fun loadPrefs() {
         inputDeviceName.setText(prefs.viewerName)
         if (prefs.viewerMode == Prefs.MODE_MCP) radioMcp.isChecked = true else radioWs.isChecked = true
-        inputWs.setText(prefs.wsAddress)
+        inputWsHome.setText(prefs.wsHome)
+        inputWsExt.setText(prefs.wsExt)
+        when (prefs.wsProfile) {
+            Prefs.PROFILE_EXT -> radioExt.isChecked = true
+            Prefs.PROFILE_AUTO -> radioAuto.isChecked = true
+            else -> radioHome.isChecked = true
+        }
         inputMcp.setText(prefs.mcpUrl)
         inputMcpToken.setText(prefs.mcpToken)
         inputFps.setText(prefs.fps.toString())
@@ -158,11 +179,40 @@ class MainActivity : AppCompatActivity() {
         inputPort.setText(prefs.port.toString())
     }
 
+    /** 🏠/🌍/🔄 스위치: 즉시 저장 + 떠 있는 미니창은 새 주소로 재연결 */
+    private fun switchProfile(profile: String) {
+        savePrefs()
+        prefs.wsProfile = profile
+        if (OverlayService.isRunning) {
+            val intent = Intent(this, OverlayService::class.java).apply {
+                action = OverlayService.ACTION_RESTART
+            }
+            try {
+                startService(intent)
+            } catch (e: Exception) {
+                // 무시
+            }
+        }
+        toast(
+            when (profile) {
+                Prefs.PROFILE_HOME -> "🏠 집 주소로 전환"
+                Prefs.PROFILE_EXT -> "🌍 외부 주소로 전환"
+                else -> "🔄 자동 (집 → 외부)"
+            }
+        )
+    }
+
     private fun savePrefs() {
         val name = inputDeviceName.text.toString().trim()
         if (name.isNotEmpty()) prefs.viewerName = name
         prefs.viewerMode = if (radioMcp.isChecked) Prefs.MODE_MCP else Prefs.MODE_WS
-        prefs.wsAddress = inputWs.text.toString()
+        prefs.wsHome = inputWsHome.text.toString()
+        prefs.wsExt = inputWsExt.text.toString()
+        prefs.wsProfile = when {
+            radioExt.isChecked -> Prefs.PROFILE_EXT
+            radioAuto.isChecked -> Prefs.PROFILE_AUTO
+            else -> Prefs.PROFILE_HOME
+        }
         prefs.mcpUrl = inputMcp.text.toString()
         prefs.mcpToken = inputMcpToken.text.toString()
         inputFps.text.toString().toIntOrNull()?.let { prefs.fps = it }
@@ -178,6 +228,16 @@ class MainActivity : AppCompatActivity() {
             append(if (overlayAllowed) "'다른 앱 위에 표시' 권한: 허용 ✓" else "'다른 앱 위에 표시' 권한: 필요 (표시 권한 버튼)")
             append(" · 미니창: ")
             append(if (viewerRunning) "떠 있음" else "닫힘")
+            if (prefs.viewerMode == Prefs.MODE_WS) {
+                append(" · 프로필: ")
+                append(
+                    when (prefs.wsProfile) {
+                        Prefs.PROFILE_EXT -> "🌍 외부"
+                        Prefs.PROFILE_AUTO -> "🔄 자동"
+                        else -> "🏠 집"
+                    }
+                )
+            }
             if (viewerRunning) append(" · ").append(OverlayService.lastStatus)
         }
 
@@ -215,13 +275,22 @@ class MainActivity : AppCompatActivity() {
             requestOverlayPermission()
             return
         }
+        val profile = prefs.wsProfile
         val addressMissing = if (prefs.viewerMode == Prefs.MODE_MCP) {
             prefs.mcpUrl.isBlank()
-        } else {
-            prefs.wsAddress.isBlank()
+        } else when (profile) {
+            Prefs.PROFILE_EXT -> prefs.wsExt.isBlank()
+            Prefs.PROFILE_AUTO -> prefs.wsHome.isBlank() && prefs.wsExt.isBlank()
+            else -> prefs.wsHome.isBlank()
         }
         if (addressMissing) {
-            toast(if (prefs.viewerMode == Prefs.MODE_MCP) "MCP 주소를 입력해 주세요" else "WebSocket 주소를 입력해 주세요")
+            toast(
+                when (profile) {
+                    Prefs.PROFILE_EXT -> "🌍 외부(Tailscale) 주소를 입력해 주세요"
+                    Prefs.PROFILE_AUTO -> "🏠 집 또는 🌍 외부 주소를 하나 이상 입력해 주세요"
+                    else -> "🏠 집(WiFi) 주소를 입력해 주세요"
+                }
+            )
             return
         }
         ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
@@ -313,12 +382,16 @@ class MainActivity : AppCompatActivity() {
         2) 메인폰(보기) 준비
            · 메인폰에 같은 APK를 설치하고 '메인폰(보기)' 탭을 엽니다.
            · [표시 권한]으로 '다른 앱 위에 표시'를 허용합니다.
-           · 공기계 주소(예: 100.64.0.5:8765)를 넣고 [미니창 띄우기]를 누릅니다.
+           · 🏠 집(WiFi) 주소와 🌍 외부(Tailscale) 주소를 각각 넣어 두고,
+             🏠 집 / 🌍 외부 / 🔄 자동 중 하나를 고릅니다. (앱을 꺼도 계속 저장됨)
+           · 🔄 자동은 집 주소로 먼저 붙고, 2.5초 안에 안 되면 외부 주소로 넘어갑니다.
+           · [🏠 집] / [🌍 외부] 스위치를 누르면 열려 있는 미니창이 바로 재연결됩니다.
 
         3) 미니창 조작
            · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, ✕ 로 닫기.
            · 창 안을 탭하면 공기계에 탭, 끌면 스와이프가 전달됩니다.
            · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ▾ 는 접기.
+           · 타이틀 바 왼쪽 🏠/🌍 배지를 탭하면 집/외부/자동 프로필을 순서대로 바꾸며 재연결합니다.
            · 연결하면 공기계가 자동으로 켜지고 잠금 해제를 시도합니다.
              메인폰 연결이 끊기면 공기계는 다시 화면이 꺼져 쉴 수 있습니다.
 

@@ -17,12 +17,13 @@
 | 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 접기 ▾ |
 | 자동 깨우기 | 연결 시 공기계 화면 점등(WakeLock 8초 펄스) → 투명 WakeActivity → 잠금이 남으면 접근성 스와이프 1회. 연결 유지 중엔 화면 켜 둠, 마지막 연결이 끊기면 즉시 해제해 다시 슬립 |
 | 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 JPEG 프레임 수신, JSON 명령 즉시 전송 |
+| 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | 예비 캡처 | Android 10 이하 또는 접근성 캡처 실패 시 **MediaProjection** 폴백(보기 전용, 터치 제어는 접근성 필요) |
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.1.0-mvp.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.0-mvp.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.1.2.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.2.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -40,8 +41,9 @@
 
 1. APK 설치 → **메인폰 (보기)** 탭
 2. **[표시 권한]** → '다른 앱 위에 표시' 허용
-3. 기기 이름(미니창 제목, 기본 `서브폰`), 연결 방식, 주소 입력
-4. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
+3. 🏠 집(WiFi) 주소(예: `192.168.55.84:8765`)와 🌍 외부(Tailscale) 주소(예: `100.x.x.x:8765`)를 각각 입력
+4. **[🏠 집] / [🌍 외부] / [🔄 자동]** 중 하나 선택 (앱을 꺼도 유지, 누르면 열린 미니창이 바로 재연결)
+5. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
 
 ## 3) 자동 깨우기
 

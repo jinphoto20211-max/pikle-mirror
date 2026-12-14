@@ -68,6 +68,7 @@ class OverlayService : Service() {
     private var frameStatus: TextView? = null
     private var titleName: TextView? = null
     private var statusDot: TextView? = null
+    private var profileBadge: TextView? = null
     private var navBar: View? = null
     private var textRow: View? = null
     private var textInput: EditText? = null
@@ -199,6 +200,7 @@ class OverlayService : Service() {
         frameStatus = view.findViewById(R.id.frameStatus)
         titleName = view.findViewById(R.id.titleName)
         statusDot = view.findViewById(R.id.statusDot)
+        profileBadge = view.findViewById(R.id.profileBadge)
         navBar = view.findViewById(R.id.navBar)
         textRow = view.findViewById(R.id.textRow)
         textInput = view.findViewById(R.id.textInput)
@@ -206,6 +208,7 @@ class OverlayService : Service() {
         btnCollapse = view.findViewById(R.id.btnCollapse)
 
         titleName?.text = prefs.viewerName
+        profileBadge?.text = profileIcon(prefs.wsProfile)
         btnSize?.text = if (big) "⤡" else "⤢"
 
         params = WindowManager.LayoutParams(
@@ -293,6 +296,27 @@ class OverlayService : Service() {
         view.findViewById<View>(R.id.btnClose).setOnClickListener {
             stopSelf()
         }
+
+        // 🏠/🌍/🔄 배지: 탭할 때마다 프로필을 바꾸고 바로 재연결
+        profileBadge?.setOnClickListener { cycleProfile() }
+    }
+
+    private fun profileIcon(profile: String): String = when (profile) {
+        Prefs.PROFILE_EXT -> "🌍"
+        Prefs.PROFILE_AUTO -> "🔄"
+        else -> "🏠"
+    }
+
+    private fun cycleProfile() {
+        val next = when (prefs.wsProfile) {
+            Prefs.PROFILE_HOME -> Prefs.PROFILE_EXT
+            Prefs.PROFILE_EXT -> Prefs.PROFILE_AUTO
+            else -> Prefs.PROFILE_HOME
+        }
+        prefs.wsProfile = next
+        profileBadge?.text = profileIcon(next)
+        lastStatus = "프로필 ${profileIcon(next)} 로 전환"
+        restartLink()
     }
 
     private fun wireImage() {
@@ -418,6 +442,7 @@ class OverlayService : Service() {
         link = null
         val name = prefs.viewerName
         titleName?.text = name
+        profileBadge?.text = profileIcon(prefs.wsProfile)
         startLink()
     }
 

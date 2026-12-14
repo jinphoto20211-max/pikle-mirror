@@ -120,18 +120,77 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="WebSocket 주소"
+                android:text="🏠 집 (WiFi) 주소"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
 
             <EditText
-                android:id="@+id/inputWs"
+                android:id="@+id/inputWsHome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="192.168.55.84:8765"
+                android:inputType="textUri"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="🌍 외부 (Tailscale) 주소"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+
+            <EditText
+                android:id="@+id/inputWsExt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="100.x.x.x:8765"
                 android:inputType="textUri"
                 android:textColor="@color/text"
                 android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="연결할 주소 (스위치: 누르면 바로 전환)"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+
+            <RadioGroup
+                android:id="@+id/groupProfile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/radioHome"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🏠 집"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radioExt"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🌍 외부"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/radioAuto"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🔄 자동"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+            </RadioGroup>
 
             <TextView
                 android:layout_width="wrap_content"

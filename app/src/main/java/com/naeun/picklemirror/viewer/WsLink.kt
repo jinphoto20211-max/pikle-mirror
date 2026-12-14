@@ -1,10 +1,10 @@
 package com.naeun.picklemirror.viewer
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.naeun.picklemirror.Images
 import com.naeun.picklemirror.Prefs
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,16 +19,23 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 모드 A: 공기계(또는 미니PC 브리지)의 WebSocket 으로 JPEG 프레임을 받고,
  * tap / swipe / key / text JSON 을 즉시 보낸다.
+ *
+ * 주소는 두 개(🏠 집 / 🌍 외부)를 저장해 두고 프로필에 따라 고른다.
+ * - home: 집 주소만
+ * - ext : 외부 주소만
+ * - auto: 집 주소로 먼저 시도하고, 2.5초 안에 붙지 않으면 외부 주소로 자동 전환
  */
 class WsLink(private val prefs: Prefs) : Link {
 
     companion object {
         private const val TAG = "PickleMirrorWsLink"
         private const val DEFAULT_PORT = 8765
+        private const val ATTEMPT_TIMEOUT_MS = 2500L
+        private const val RETRY_DELAY_MS = 3000L
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
@@ -39,10 +46,17 @@ class WsLink(private val prefs: Prefs) : Link {
     private var socket: WebSocket? = null
     private var onFrameCb: ((Bitmap, Int, Int) -> Unit)? = null
     private var onStatusCb: ((String) -> Unit)? = null
-    private var closing = false
 
     @Volatile
     private var targetWidth = 540
+
+    @Volatile
+    private var stopped = false
+
+    private var candidates: List<String> = emptyList()
+    private var cursor = 0
+    private var generation = 0
+    private var attemptTimer: Runnable? = null
 
     override fun setTargetWidth(px: Int) {
         if (px > 0) targetWidth = px
@@ -51,30 +65,72 @@ class WsLink(private val prefs: Prefs) : Link {
     override fun connect(onFrame: (Bitmap, Int, Int) -> Unit, onStatus: (String) -> Unit) {
         onFrameCb = onFrame
         onStatusCb = onStatus
-        closing = false
+        stopped = false
 
-        val url = normalize(prefs.wsAddress)
-        if (url.isEmpty()) {
-            onStatus("WebSocket 주소를 입력하세요")
+        candidates = buildCandidates()
+        if (candidates.isEmpty()) {
+            onStatus("WebSocket 주소를 입력하세요 (🏠 집 또는 🌍 외부)")
             return
         }
-        onStatus("연결 중 · $url")
+        cursor = 0
+        openNext()
+    }
+
+    // ------------------------------------------------------------ 연결 (자동 전환)
+
+    private fun buildCandidates(): List<String> {
+        val home = normalize(prefs.wsHome)
+        val ext = normalize(prefs.wsExt)
+        val list = when (prefs.wsProfile) {
+            Prefs.PROFILE_EXT -> listOf(ext)
+            Prefs.PROFILE_AUTO -> listOf(home, ext)
+            else -> listOf(home)
+        }
+        return list.filter { it.isNotEmpty() }
+    }
+
+    private fun openNext() {
+        if (stopped) return
+        val status = onStatusCb ?: return
+
+        if (cursor >= candidates.size) {
+            status("연결 실패 · ${(RETRY_DELAY_MS / 1000)}초 후 재시도")
+            handler.postDelayed({
+                if (!stopped) {
+                    cursor = 0
+                    openNext()
+                }
+            }, RETRY_DELAY_MS)
+            return
+        }
+
+        val url = candidates[cursor]
+        generation += 1
+        val gen = generation
+        val label = if (candidates.size > 1) "연결 중 (${cursor + 1}/${candidates.size}) · $url" else "연결 중 · $url"
+        status(label)
 
         val request = Request.Builder().url(url).build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                onStatus("연결됨 · $url")
+                if (gen != generation || stopped) {
+                    webSocket.close(1000, "stale")
+                    return
+                }
+                cancelAttemptTimer()
+                cursor = 0
+                status("연결됨 · $url")
                 webSocket.send(queryJson("hello"))
                 // 연결되면 공기계 화면을 자동으로 깨운다.
                 webSocket.send(queryJson("wake"))
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (gen != generation) return
                 if (decoding.get()) return
                 decoding.set(true)
                 try {
-                    val data = bytes.toByteArray()
-                    val bitmap = com.naeun.picklemirror.Images.decodeJpeg(data, targetWidth)
+                    val bitmap = Images.decodeJpeg(bytes.toByteArray(), targetWidth)
                     if (bitmap != null) {
                         val cb = onFrameCb
                         handler.post { cb?.invoke(bitmap, bitmap.width, bitmap.height) }
@@ -87,19 +143,49 @@ class WsLink(private val prefs: Prefs) : Link {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (gen != generation) return
                 handleText(text)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!closing) {
-                    onStatus("연결 실패 · ${t.message ?: "알 수 없는 오류"}")
+                if (gen != generation || stopped) return
+                cancelAttemptTimer()
+                cursor += 1
+                if (cursor < candidates.size) {
+                    status("${t.message ?: "연결 실패"} · 다음 주소로 전환")
                 }
+                openNext()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (!closing) onStatus("연결 종료 ($code)")
+                if (gen != generation || stopped) return
+                cancelAttemptTimer()
+                cursor += 1
+                openNext()
             }
         })
+
+        cancelAttemptTimer()
+        val timer = Runnable {
+            if (!stopped && gen == generation) {
+                // 2.5초 안에 붙지 않으면 이 주소는 포기하고 다음 주소로
+                cursor += 1
+                generation += 1
+                try {
+                    socket?.cancel()
+                } catch (e: Exception) {
+                    // 무시
+                }
+                openNext()
+            }
+        }
+        attemptTimer = timer
+        handler.postDelayed(timer, ATTEMPT_TIMEOUT_MS)
+    }
+
+    private fun cancelAttemptTimer() {
+        attemptTimer?.let { handler.removeCallbacks(it) }
+        attemptTimer = null
     }
 
     private fun handleText(text: String) {
@@ -149,7 +235,9 @@ class WsLink(private val prefs: Prefs) : Link {
     }
 
     override fun close() {
-        closing = true
+        stopped = true
+        generation += 1
+        cancelAttemptTimer()
         try {
             socket?.close(1000, "bye")
         } catch (e: Exception) {

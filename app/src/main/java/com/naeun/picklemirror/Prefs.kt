@@ -13,6 +13,21 @@ class Prefs(context: Context) {
     companion object {
         const val MODE_WS = "ws"
         const val MODE_MCP = "mcp"
+
+        /** 연결 프로필 */
+        const val PROFILE_HOME = "home"   // 🏠 집 (WiFi)
+        const val PROFILE_EXT = "ext"     // 🌍 외부 (Tailscale)
+        const val PROFILE_AUTO = "auto"   // 🔄 자동 (집 → 외부)
+    }
+
+    init {
+        // 예전 버전의 단일 주소(ws_address)를 '집' 주소로 옮겨 둔다.
+        if (!sp.contains("ws_home")) {
+            val legacy = sp.getString("ws_address", "") ?: ""
+            if (legacy.isNotBlank()) {
+                sp.edit().putString("ws_home", legacy).apply()
+            }
+        }
     }
 
     var viewerName: String
@@ -23,6 +38,22 @@ class Prefs(context: Context) {
         get() = sp.getString("viewer_mode", MODE_WS) ?: MODE_WS
         set(v) = sp.edit().putString("viewer_mode", v).apply()
 
+    /** 🏠 집 (WiFi) 주소 */
+    var wsHome: String
+        get() = sp.getString("ws_home", "") ?: ""
+        set(v) = sp.edit().putString("ws_home", v.trim()).apply()
+
+    /** 🌍 외부 (Tailscale) 주소 */
+    var wsExt: String
+        get() = sp.getString("ws_ext", "") ?: ""
+        set(v) = sp.edit().putString("ws_ext", v.trim()).apply()
+
+    /** 현재 선택된 연결 프로필 (home / ext / auto) */
+    var wsProfile: String
+        get() = sp.getString("ws_profile", PROFILE_HOME) ?: PROFILE_HOME
+        set(v) = sp.edit().putString("ws_profile", v).apply()
+
+    /** 예전 단일 주소 (마이그레이션용으로만 남겨 둔다) */
     var wsAddress: String
         get() = sp.getString("ws_address", "") ?: ""
         set(v) = sp.edit().putString("ws_address", v.trim()).apply()
