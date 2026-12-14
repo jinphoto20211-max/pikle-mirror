@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,7 +47,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inputMcpToken: EditText
     private lateinit var inputFps: EditText
     private lateinit var inputQuality: EditText
+    private lateinit var inputAlpha: SeekBar
+    private lateinit var textAlpha: TextView
     private lateinit var textViewerStatus: TextView
+
+    /** 코드에서 슬라이더를 맞출 때는 콜백이 다시 돌지 않게 한다 */
+    private var bindingAlpha = false
 
     private lateinit var textAccStatus: TextView
     private lateinit var inputPort: EditText
@@ -107,6 +113,8 @@ class MainActivity : AppCompatActivity() {
         inputMcpToken = findViewById(R.id.inputMcpToken)
         inputFps = findViewById(R.id.inputFps)
         inputQuality = findViewById(R.id.inputQuality)
+        inputAlpha = findViewById(R.id.inputAlpha)
+        textAlpha = findViewById(R.id.textAlpha)
         textViewerStatus = findViewById(R.id.textViewerStatus)
 
         textAccStatus = findViewById(R.id.textAccStatus)
@@ -137,6 +145,20 @@ class MainActivity : AppCompatActivity() {
         radioWs.setOnClickListener { savePrefs() }
         radioMcp.setOnClickListener { savePrefs() }
 
+        // 미니창 투명도: 저장 + 떠 있는 창에 실시간 반영
+        inputAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val percent = progress.coerceIn(Prefs.MIN_ALPHA, Prefs.MAX_ALPHA)
+                textAlpha.text = "투명도: $percent%"
+                if (bindingAlpha || !fromUser) return
+                prefs.overlayAlpha = percent
+                pushAlpha(percent)
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+
         loadPrefs()
         selectTab(viewer = true)
         askNotificationPermission()
@@ -144,6 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        syncAlpha()
         handler.post(statusTicker)
     }
 
@@ -177,6 +200,30 @@ class MainActivity : AppCompatActivity() {
         inputFps.setText(prefs.fps.toString())
         inputQuality.setText(prefs.quality.toString())
         inputPort.setText(prefs.port.toString())
+        syncAlpha()
+    }
+
+    /** 설정값(미니창 ◐ 로 바뀐 값 포함)을 슬라이더에 다시 채운다. */
+    private fun syncAlpha() {
+        val percent = prefs.overlayAlpha
+        bindingAlpha = true
+        inputAlpha.progress = percent
+        textAlpha.text = "투명도: $percent%"
+        bindingAlpha = false
+    }
+
+    /** 떠 있는 미니창에 투명도를 바로 전달한다. */
+    private fun pushAlpha(percent: Int) {
+        if (!OverlayService.isRunning) return
+        val intent = Intent(this, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_UPDATE_ALPHA
+            putExtra(OverlayService.EXTRA_ALPHA_PERCENT, percent)
+        }
+        try {
+            startService(intent)
+        } catch (e: Exception) {
+            // 이미 꺼져 있으면 저장만 해 둔다
+        }
     }
 
     /** 🏠/🌍/🔄 스위치: 즉시 저장 + 떠 있는 미니창은 새 주소로 재연결 */
@@ -228,6 +275,7 @@ class MainActivity : AppCompatActivity() {
             append(if (overlayAllowed) "'다른 앱 위에 표시' 권한: 허용 ✓" else "'다른 앱 위에 표시' 권한: 필요 (표시 권한 버튼)")
             append(" · 미니창: ")
             append(if (viewerRunning) "떠 있음" else "닫힘")
+            append(" · 투명도 ").append(prefs.overlayAlpha).append("%")
             if (prefs.viewerMode == Prefs.MODE_WS) {
                 append(" · 프로필: ")
                 append(
@@ -390,7 +438,7 @@ class MainActivity : AppCompatActivity() {
         3) 미니창 조작
            · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, ✕ 로 닫기.
            · 창 안을 탭하면 공기계에 탭, 끌면 스와이프가 전달됩니다.
-           · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ▾ 는 접기.
+           · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ◐ 는 투명도 순환(100→75→50→35%), ▾ 는 접기.
            · 타이틀 바 왼쪽 🏠/🌍 배지를 탭하면 집/외부/자동 프로필을 순서대로 바꾸며 재연결합니다.
            · 연결하면 공기계가 자동으로 켜지고 잠금 해제를 시도합니다.
              메인폰 연결이 끊기면 공기계는 다시 화면이 꺼져 쉴 수 있습니다.
@@ -399,6 +447,12 @@ class MainActivity : AppCompatActivity() {
            · WebSocket: 공기계 앱이 직접 서버를 열어 5~15fps 실시간 (권장).
            · HTTP MCP: android-remote-control-mcp 같은 MCP 서버 주소를 넣어 폴링 (1~3fps).
              주소 예: http://100.64.0.5:8080/mcp , 토큰이 있으면 함께 입력.
+
+        ※ 외부에서 화면 깨우기 (HTTP)
+           · 공기계 '송신 중' 상태에서 같은 주소로 아래처럼 부르면 화면을 켜고 잠금을 풀어 봅니다.
+             curl http://192.168.x.x:8765/wake       → {"ok":true,"msg":"woken"}
+             curl http://192.168.x.x:8765/health     → {"ok":true,"listening":true,"clients":0}
+           · 깨운 뒤 약 15초 화면을 유지했다가 자동으로 풀립니다(잠금 방식이 '없음/스와이프'일 때).
 
         ※ 참고
            · Android 11 이상이면 접근성 캡처로 팝업 없이 동작합니다.

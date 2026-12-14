@@ -14,16 +14,18 @@
 | 미니창 | 둥근 모서리 + 그림자 카드, 어두운 타이틀 바(기기 이름 · 크기 전환 ⤢ · 앱 설정 ⋯ · 닫기 ✕), 타이틀 바 드래그로 이동 |
 | 크기 | 작게(150dp) / 크게(320dp) 전환, 창 비율은 공기계 화면 비율에 맞춰 자동 |
 | 터치 | 창 안을 탭 → 공기계 탭, 끌기 → 스와이프 (정규화 좌표 0..1 전송) |
-| 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 접기 ▾ |
+| 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 투명도 순환 ◐ / 접기 ▾ |
+| 투명도 | 미니창 전체 투명도 **30%~100%** — 설정 슬라이더 + 미니창 `◐` 버튼(100→75→50→35% 순환). `LayoutParams.alpha` 로 적용해 잔상 없음, 값은 저장·동기화 |
 | 자동 깨우기 | 연결 시 공기계 화면 점등(WakeLock 8초 펄스) → 투명 WakeActivity → 잠금이 남으면 접근성 스와이프 1회. 연결 유지 중엔 화면 켜 둠, 마지막 연결이 끊기면 즉시 해제해 다시 슬립 |
 | 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 JPEG 프레임 수신, JSON 명령 즉시 전송 |
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
+| HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
 | 예비 캡처 | Android 10 이하 또는 접근성 캡처 실패 시 **MediaProjection** 폴백(보기 전용, 터치 제어는 접근성 필요) |
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.1.2.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.2.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.1.3.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.3.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -50,6 +52,18 @@
 - 메인폰이 연결되면 공기계가 **자동으로 화면을 켜고 잠금 해제를 시도**합니다.
 - 공기계 **화면 잠금은 '없음' 또는 '스와이프(드래그)'를 권장**합니다. PIN·패턴·생체인식은 보안상 앱이 풀 수 없습니다.
 - 메인폰 하단 `☀` 버튼 또는 `{"type":"wake"}` 로도 깨울 수 있고, `{"type":"sleep"}` 으로 화면 유지 락을 풀 수 있습니다.
+
+### 외부에서 HTTP 로 깨우기 (WebSocket 없이)
+
+공기계가 송신 중일 때 같은 주소로 단발 HTTP 호출만 하면 됩니다.
+
+```bash
+curl http://192.168.55.84:8765/wake     # → {"ok":true,"msg":"woken"}
+curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clients":0}
+```
+
+- 화면을 켜고 잠금 해제를 시도한 뒤 약 **15초 유지**하고 자동으로 풀립니다(연결 없는 단발 호출 대응).
+- WebSocket 미러링과 같은 포트에서 동시에 동작합니다.
 
 ## 프로토콜 (직접 브리지를 만들 때)
 

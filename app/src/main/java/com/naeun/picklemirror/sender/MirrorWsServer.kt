@@ -19,12 +19,18 @@ import java.util.concurrent.CopyOnWriteArrayList
  * - 접속하면 서버 → 클라이언트로 JPEG 프레임(바이너리)을 보낸다.
  * - 클라이언트 → 서버 텍스트(JSON) 명령을 그대로 onText 로 넘긴다.
  * - 핑/퐁과 닫기 프레임만 처리하면 되므로 프래그먼트·확장은 다루지 않는다.
+ *
+ * WebSocket 업그레이드가 아닌 일반 HTTP 요청도 받는다 (외부 에이전트가 curl 로 부르는 용도):
+ *  - `GET /wake`   → onWake("http") 로 화면 켜기·잠금 해제 → {"ok":true,"msg":"woken"}
+ *  - `GET /health` → 상태 확인 {"ok":true,...}
+ *  - `GET /`       → {"ok":true}
  */
 class MirrorWsServer(
     private val port: Int,
     private val onCountChanged: (Int) -> Unit,
     private val onConnected: () -> Unit,
-    private val onText: (String) -> Unit
+    private val onText: (String) -> Unit,
+    private val onWake: (String) -> Unit = {}
 ) {
 
     companion object {
@@ -183,6 +189,12 @@ class MirrorWsServer(
                 socket.close()
                 return
             }
+            // 업그레이드 요청이 아니면 단발 HTTP 로 응답하고 소켓을 닫는다.
+            if (!isWebSocketUpgrade(request)) {
+                handleHttp(output, request.lineSequence().firstOrNull().orEmpty())
+                socket.close()
+                return
+            }
             val key = request.lineSequence()
                 .firstOrNull { it.lowercase().startsWith("sec-websocket-key:") }
                 ?.substringAfter(":")?.trim()
@@ -225,6 +237,66 @@ class MirrorWsServer(
                 // 무시
             }
         }
+    }
+
+    // ------------------------------------------------------------ HTTP (일반 요청)
+
+    /** 요청 헤더에 WebSocket 업그레이드가 들어 있는지. */
+    private fun isWebSocketUpgrade(request: String): Boolean {
+        var upgrade = false
+        var key = false
+        for (line in request.lineSequence()) {
+            val l = line.lowercase()
+            if (l.startsWith("upgrade:") && l.contains("websocket")) upgrade = true
+            if (l.startsWith("sec-websocket-key:")) key = true
+        }
+        return upgrade && key
+    }
+
+    /**
+     * 단발 HTTP 요청 처리. `GET /wake` 는 화면 깨우기·잠금 해제를 실행한 뒤 결과를 돌려준다.
+     * 응답이 끝나면 호출한 쪽이 소켓을 닫는다.
+     */
+    private fun handleHttp(output: OutputStream, requestLine: String) {
+        val parts = requestLine.trim().split(" ")
+        val method = parts.getOrNull(0)?.uppercase().orEmpty()
+        val rawPath = parts.getOrNull(1).orEmpty()
+        val path = rawPath.substringBefore('?').substringBefore('#').ifBlank { "/" }
+
+        val (code, reason, body) = when {
+            method != "GET" && method != "HEAD" ->
+                Triple(405, "Method Not Allowed", "{\"ok\":false,\"error\":\"use GET\"}")
+            path == "/wake" -> {
+                try {
+                    onWake("http")
+                } catch (e: Exception) {
+                    Log.w(TAG, "http wake failed", e)
+                }
+                Triple(200, "OK", "{\"ok\":true,\"msg\":\"woken\"}")
+            }
+            path == "/health" ->
+                Triple(200, "OK", "{\"ok\":true,\"listening\":true,\"clients\":${clients.size}}")
+            path == "/" ->
+                Triple(200, "OK", "{\"ok\":true,\"service\":\"pickle-mirror\"}")
+            else ->
+                Triple(404, "Not Found", "{\"ok\":false,\"error\":\"not found\"}")
+        }
+
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val head = "HTTP/1.1 $code $reason\r\n" +
+            "Content-Type: application/json; charset=utf-8\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Cache-Control: no-store\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Connection: close\r\n\r\n"
+        try {
+            output.write(head.toByteArray(Charsets.UTF_8))
+            if (method != "HEAD") output.write(bytes)
+            output.flush()
+        } catch (e: Exception) {
+            Log.d(TAG, "http response failed: ${e.message}")
+        }
+        Log.i(TAG, "http $method $path -> $code")
     }
 
     private fun readHandshake(input: InputStream): String? {

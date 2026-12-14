@@ -46,6 +46,13 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.naeun.picklemirror.STOP_OVERLAY"
         const val ACTION_RESTART = "com.naeun.picklemirror.RESTART_OVERLAY"
 
+        /** 설정 화면 슬라이더 → 떠 있는 미니창 투명도 실시간 반영 */
+        const val ACTION_UPDATE_ALPHA = "com.naeun.picklemirror.UPDATE_OVERLAY_ALPHA"
+        const val EXTRA_ALPHA_PERCENT = "alpha_percent"
+
+        /** 미니창 ◐ 버튼이 순환하는 단계 (%) */
+        val ALPHA_STEPS = intArrayOf(100, 75, 50, 35)
+
         private const val NOTIF_ID = 11
 
         @Volatile
@@ -73,6 +80,12 @@ class OverlayService : Service() {
     private var textInput: EditText? = null
     private var btnSize: TextView? = null
     private var btnCollapse: TextView? = null
+    private var btnAlpha: TextView? = null
+    private var alphaHint: TextView? = null
+
+    /** 미니창 투명도(%) — Prefs.overlayAlpha 와 항상 같이 간다. */
+    private var alphaPercent = 100
+    private val hideAlphaHint = Runnable { alphaHint?.visibility = View.GONE }
 
     private var link: Link? = null
 
@@ -116,6 +129,7 @@ class OverlayService : Service() {
         }
 
         big = prefs.big
+        alphaPercent = prefs.overlayAlpha
         videoWidth = dp(if (big) 320 else 150)
         wm = getSystemService(WindowManager::class.java)
         attachOverlay()
@@ -133,15 +147,24 @@ class OverlayService : Service() {
                 restartLink()
                 return START_STICKY
             }
+            ACTION_UPDATE_ALPHA -> {
+                // 설정 화면 슬라이더 값 — 이미 떠 있는 창에 바로 반영
+                applyAlpha(intent.getIntExtra(EXTRA_ALPHA_PERCENT, prefs.overlayAlpha), save = false)
+                return START_STICKY
+            }
         }
         // 이미 떠 있는데 다시 시작 요청이 오면 설정을 다시 읽고 재연결
-        if (root != null) restartLink()
+        if (root != null) {
+            applyAlpha(prefs.overlayAlpha, save = false)
+            restartLink()
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
         main.removeCallbacks(tick)
+        main.removeCallbacks(hideAlphaHint)
         try {
             link?.close()
         } catch (e: Exception) {
@@ -202,6 +225,8 @@ class OverlayService : Service() {
         textInput = view.findViewById(R.id.textInput)
         btnSize = view.findViewById(R.id.btnSize)
         btnCollapse = view.findViewById(R.id.btnCollapse)
+        btnAlpha = view.findViewById(R.id.btnAlpha)
+        alphaHint = view.findViewById(R.id.alphaHint)
 
         titleName?.text = prefs.viewerName
         profileBadge?.text = profileIcon(prefs.wsProfile)
@@ -219,6 +244,7 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = dp(16)
             y = dp(150)
+            alpha = alphaPercent / 100f
         }
 
         try {
@@ -234,6 +260,48 @@ class OverlayService : Service() {
         wireTitleBar(view)
         wireImage()
         wireButtons(view)
+        applyAlpha(alphaPercent, save = false)
+    }
+
+    // ------------------------------------------------------------ 투명도
+
+    /**
+     * 미니창 전체(카드·그림자 포함)의 투명도를 맞춘다.
+     *
+     * WindowManager.LayoutParams.alpha 를 쓰면 창을 한 장으로 합쳐서 투명하게 만들기 때문에
+     * 루트 뷰 alpha 처럼 반투명 겹침·잔상이 생기지 않고, 터치 영역도 그대로 유지된다.
+     */
+    private fun applyAlpha(percent: Int, save: Boolean, hint: Boolean = false) {
+        val value = percent.coerceIn(Prefs.MIN_ALPHA, Prefs.MAX_ALPHA)
+        alphaPercent = value
+        if (save) prefs.overlayAlpha = value
+
+        val view = root ?: return
+        params.alpha = value / 100f
+        try {
+            wm.updateViewLayout(view, params)
+        } catch (e: Exception) {
+            Log.w(TAG, "alpha update failed", e)
+        }
+
+        btnAlpha?.alpha = if (value >= Prefs.MAX_ALPHA) 0.85f else 1.0f
+        lastStatus = if (value >= Prefs.MAX_ALPHA) "투명도 100%" else "투명도 $value%"
+        if (hint) showAlphaHint(value)
+    }
+
+    /** 미니창의 ◐ 버튼: 100% → 75% → 50% → 35% → 100% 순환 (설정에도 저장). */
+    private fun cycleAlpha() {
+        val next = ALPHA_STEPS.firstOrNull { it < alphaPercent } ?: ALPHA_STEPS.first()
+        applyAlpha(next, save = true, hint = true)
+    }
+
+    /** 바꾼 값이 눈에 보이도록 화면 아래에 잠깐 퍼센트를 보여 준다. */
+    private fun showAlphaHint(percent: Int) {
+        val view = alphaHint ?: return
+        view.text = if (percent >= Prefs.MAX_ALPHA) "투명도 100%" else "투명도 $percent%"
+        view.visibility = View.VISIBLE
+        main.removeCallbacks(hideAlphaHint)
+        main.postDelayed(hideAlphaHint, 1300)
     }
 
     /** 창을 (dx, dy) 만큼 옮긴다. 화면 밖으로 완전히 나가지 않게만 막아 둔다. */
@@ -381,6 +449,7 @@ class OverlayService : Service() {
             if (collapsed) setTextRowVisible(false)
             btnCollapse?.text = if (collapsed) "▴" else "▾"
         }
+        btnAlpha?.setOnClickListener { cycleAlpha() }
     }
 
     private fun setTextRowVisible(show: Boolean) {
@@ -440,6 +509,7 @@ class OverlayService : Service() {
         val name = prefs.viewerName
         titleName?.text = name
         profileBadge?.text = profileIcon(prefs.wsProfile)
+        applyAlpha(prefs.overlayAlpha, save = false)
         startLink()
     }
 

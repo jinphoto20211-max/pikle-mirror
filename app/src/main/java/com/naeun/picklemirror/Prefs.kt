@@ -18,6 +18,10 @@ class Prefs(context: Context) {
         const val PROFILE_HOME = "home"   // 🏠 집 (WiFi)
         const val PROFILE_EXT = "ext"     // 🌍 외부 (Tailscale)
         const val PROFILE_AUTO = "auto"   // 🔄 자동 (집 → 외부)
+
+        /** 미니창 투명도 허용 범위(%) */
+        const val MIN_ALPHA = 30
+        const val MAX_ALPHA = 100
     }
 
     init {
@@ -81,6 +85,14 @@ class Prefs(context: Context) {
     var big: Boolean
         get() = sp.getBoolean("viewer_big", false)
         set(v) = sp.edit().putBoolean("viewer_big", v).apply()
+
+    /**
+     * 미니창 투명도(%). 30 ~ 100, 기본 100(불투명).
+     * 설정 화면 슬라이더와 미니창의 ◐ 버튼이 같은 값을 공유한다.
+     */
+    var overlayAlpha: Int
+        get() = sp.getInt("overlay_alpha", 100).coerceIn(MIN_ALPHA, MAX_ALPHA)
+        set(v) = sp.edit().putInt("overlay_alpha", v.coerceIn(MIN_ALPHA, MAX_ALPHA)).apply()
 
     var port: Int
         get() = sp.getInt("port", 8765)

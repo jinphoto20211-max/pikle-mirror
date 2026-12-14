@@ -173,7 +173,8 @@ class SenderService : Service() {
                 refreshNotification()
             },
             onConnected = { sendHello() },
-            onText = { text -> handleCommand(text) }
+            onText = { text -> handleCommand(text) },
+            onWake = { reason -> wakeFromHttp(reason) }
         ).also { it.start() }
 
         isRunning = true
@@ -416,6 +417,43 @@ class SenderService : Service() {
     }
 
     // ------------------------------------------------------------ 화면 깨우기 / 잠금 해제
+
+    /**
+     * `GET /wake` 같은 단발 HTTP 호출로 들어온 깨우기.
+     *
+     * WebSocket 클라이언트가 없어 keep-awake 를 잡지 않으므로, 너무 빨리 다시 잠들지 않도록
+     * 15초짜리 화면 유지 펄스를 주고 저절로 풀리게 한다(수동 해제 불필요).
+     * 스와이프 잠금 해제는 첫 시도(0.9초)가 너무 이른 경우를 대비해 한 번 더 시도한다.
+     */
+    private fun wakeFromHttp(reason: String) {
+        wakeDevice(reason)
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null) {
+            try {
+                val lock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "PickleMirror:HttpWake"
+                )
+                lock.setReferenceCounted(false)
+                lock.acquire(15_000L)
+                val old = wakePulse
+                wakePulse = lock
+                try {
+                    if (old != null && old.isHeld) old.release()
+                } catch (e: Exception) {
+                    // 무시
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "http wake pulse failed", e)
+            }
+        }
+        scope.launch {
+            delay(1500L)
+            unlockIfLocked()
+        }
+        lastStatus = "HTTP /wake · 화면 깨우는 중"
+        refreshNotification()
+    }
 
     /** 제어 명령이 왔을 때 화면이 꺼져 있으면 먼저 깨운다. */
     private fun ensureAwake() {

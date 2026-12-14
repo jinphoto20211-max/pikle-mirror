@@ -102,6 +102,23 @@
                 android:text="연결 중…"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
+
+            <!-- 투명도 변경 알림 (잠시만 보임) -->
+            <TextView
+                android:id="@+id/alphaHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="6dp"
+                android:background="#AA000000"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:text="투명도 100%"
+                android:textColor="@color/text"
+                android:textSize="10sp"
+                android:visibility="gone" />
         </FrameLayout>
 
         <com.naeun.picklemirror.viewer.DraggableTitleBar
@@ -168,6 +185,18 @@
                 android:focusable="true"
                 android:gravity="center"
                 android:text="☀"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btnAlpha"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="◐"
                 android:textColor="@color/text_dim"
                 android:textSize="13sp" />
 

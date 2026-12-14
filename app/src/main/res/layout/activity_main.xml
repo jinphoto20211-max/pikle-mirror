@@ -248,6 +248,46 @@
             </LinearLayout>
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="미니창 투명도 (30% ~ 100%)"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <SeekBar
+                    android:id="@+id/inputAlpha"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:max="100"
+                    android:min="30"
+                    android:progress="100" />
+
+                <TextView
+                    android:id="@+id/textAlpha"
+                    android:layout_width="94dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:text="투명도: 100%"
+                    android:textColor="@color/text"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="※ 슬라이더를 움직이면 떠 있는 미니창에 바로 적용돼요. 미니창 아래 ◐ 버튼으로도 100% → 75% → 50% → 35% 순환할 수 있습니다."
+                android:textColor="@color/text_dim"
+                android:textSize="10sp" />
+
+            <TextView
                 android:id="@+id/textViewerStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
