@@ -13,10 +13,10 @@
         android:elevation="14dp"
         android:orientation="vertical">
 
-        <LinearLayout
+        <com.naeun.picklemirror.viewer.DraggableTitleBar
             android:id="@+id/titleBar"
             android:layout_width="match_parent"
-            android:layout_height="34dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_title"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -45,8 +45,8 @@
 
             <TextView
                 android:id="@+id/btnSize"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="28dp"
+                android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -56,8 +56,8 @@
 
             <TextView
                 android:id="@+id/btnMenu"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="28dp"
+                android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -67,15 +67,15 @@
 
             <TextView
                 android:id="@+id/btnClose"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="28dp"
+                android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="✕"
                 android:textColor="@color/text"
                 android:textSize="14sp" />
-        </LinearLayout>
+        </com.naeun.picklemirror.viewer.DraggableTitleBar>
 
         <FrameLayout
             android:id="@+id/imageHolder"
@@ -102,10 +102,10 @@
                 android:textSize="11sp" />
         </FrameLayout>
 
-        <LinearLayout
+        <com.naeun.picklemirror.viewer.DraggableTitleBar
             android:id="@+id/navBar"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_nav"
             android:orientation="horizontal">
 
@@ -180,7 +180,7 @@
                 android:text="▾"
                 android:textColor="@color/text_dim"
                 android:textSize="13sp" />
-        </LinearLayout>
+        </com.naeun.picklemirror.viewer.DraggableTitleBar>
 
         <LinearLayout
             android:id="@+id/textRow"

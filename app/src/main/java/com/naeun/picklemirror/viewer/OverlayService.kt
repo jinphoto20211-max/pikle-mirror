@@ -237,6 +237,20 @@ class OverlayService : Service() {
         wireButtons(view)
     }
 
+    /** 창을 (dx, dy) 만큼 옮긴다. 화면 밖으로 완전히 나가지 않게만 막아 둔다. */
+    private fun moveWindow(dx: Int, dy: Int) {
+        val metrics = resources.displayMetrics
+        val screenW = metrics.widthPixels
+        val screenH = metrics.heightPixels
+        params.x = (params.x + dx).coerceIn(-screenW / 2, screenW - dp(48))
+        params.y = (params.y + dy).coerceIn(-dp(40), screenH - dp(48))
+        try {
+            wm.updateViewLayout(root, params)
+        } catch (e: Exception) {
+            Log.w(TAG, "move failed", e)
+        }
+    }
+
     private fun applyImageSize() {
         val holder = imageHolder ?: return
         val lp = holder.layoutParams as? LinearLayout.LayoutParams ?: return
@@ -246,31 +260,12 @@ class OverlayService : Service() {
     }
 
     private fun wireTitleBar(view: View) {
-        val titleBar = view.findViewById<View>(R.id.titleBar)
-        var startX = 0
-        var startY = 0
-        var touchX = 0f
-        var touchY = 0f
-        titleBar.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    touchX = event.rawX
-                    touchY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = startX + (event.rawX - touchX).toInt()
-                    params.y = startY + (event.rawY - touchY).toInt()
-                    try {
-                        wm.updateViewLayout(root, params)
-                    } catch (e: Exception) {
-                        // 무시
-                    }
-                    true
-                }
-                else -> true
+        // 타이틀 바 + 하단 바 어디를 잡아도 창을 끌 수 있다.
+        // (버튼 위에서 시작해도 슬롭 이상 움직이면 드래그가 이긴다 — DraggableTitleBar)
+        for (id in intArrayOf(R.id.titleBar, R.id.navBar)) {
+            val bar = view.findViewById<View>(id)
+            if (bar is DraggableTitleBar) {
+                bar.onDrag = { dx, dy -> moveWindow(dx, dy) }
             }
         }
 

@@ -437,7 +437,7 @@ class SenderService : Service() {
                     PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
                         PowerManager.ACQUIRE_CAUSES_WAKEUP or
                         PowerManager.ON_AFTER_RELEASE,
-                    "PikleMirror:Wake"
+                    "PickleMirror:Wake"
                 )
                 lock.setReferenceCounted(false)
                 lock.acquire(8000L)
@@ -483,7 +483,7 @@ class SenderService : Service() {
         try {
             val lock = pm.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                "PikleMirror:Keep"
+                "PickleMirror:Keep"
             )
             lock.setReferenceCounted(false)
             lock.acquire(60L * 60L * 1000L)
