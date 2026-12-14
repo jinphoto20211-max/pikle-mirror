@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -403,14 +405,16 @@ class OverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val nx = (event.x / width).coerceIn(0f, 1f)
-                    val ny = (event.y / height).coerceIn(0f, 1f)
+                    // fitCenter 의 여백(레터박스)을 뺀, 비트맵이 실제로 그려진 영역 기준으로 정규화한다.
+                    val draw = imageDrawRect(v as? ImageView)
+                    val nx = normalize(event.x, 0f, width, draw?.left ?: 0f, draw?.width() ?: width)
+                    val ny = normalize(event.y, 0f, height, draw?.top ?: 0f, draw?.height() ?: height)
                     val elapsed = (System.currentTimeMillis() - downAt).toInt()
                     if (!moved && elapsed < 600) {
                         link?.tap(nx, ny)
                     } else {
-                        val sx = (downX / width).coerceIn(0f, 1f)
-                        val sy = (downY / height).coerceIn(0f, 1f)
+                        val sx = normalize(downX, 0f, width, draw?.left ?: 0f, draw?.width() ?: width)
+                        val sy = normalize(downY, 0f, height, draw?.top ?: 0f, draw?.height() ?: height)
                         link?.swipe(sx, sy, nx, ny, elapsed.coerceIn(120, 2500))
                     }
                     lastStatus = "터치 전송"
@@ -420,6 +424,34 @@ class OverlayService : Service() {
                 else -> false
             }
         }
+    }
+
+    /** 뷰 좌표 → 비트맵 정규화 좌표(0..1). 그려진 영역이 없으면 뷰 전체 기준으로 폴백한다. */
+    private fun normalize(value: Float, viewStart: Float, viewSize: Float, areaStart: Float, areaSize: Float): Float {
+        if (areaSize <= 0f) return ((value - viewStart) / viewSize).coerceIn(0f, 1f)
+        return ((value - areaStart) / areaSize).coerceIn(0f, 1f)
+    }
+
+    /**
+     * ImageView(scaleType=fitCenter)에서 비트맵이 **실제로 그려진 영역**.
+     *
+     * 창 비율과 프레임 비율이 조금이라도 다르면 fitCenter 가 위아래(또는 좌우)에 검은 여백을
+     * 만들기 때문에, 뷰 전체 크기로 나누면 여백만큼 좌표가 밀린다. imageMatrix 의 스케일·이동
+     * 값으로 비트맵 모서리에 정확히 맞춘다.
+     */
+    private fun imageDrawRect(iv: ImageView?): RectF? {
+        val drawable = iv?.drawable ?: return null
+        val dw = drawable.intrinsicWidth.toFloat()
+        val dh = drawable.intrinsicHeight.toFloat()
+        if (dw <= 0f || dh <= 0f) return null
+        val values = FloatArray(9)
+        iv.imageMatrix.getValues(values)
+        val scaleX = values[Matrix.MSCALE_X]
+        val scaleY = values[Matrix.MSCALE_Y]
+        if (scaleX <= 0f || scaleY <= 0f) return null
+        val left = values[Matrix.MTRANS_X]
+        val top = values[Matrix.MTRANS_Y]
+        return RectF(left, top, left + dw * scaleX, top + dh * scaleY)
     }
 
     private fun wireButtons(view: View) {

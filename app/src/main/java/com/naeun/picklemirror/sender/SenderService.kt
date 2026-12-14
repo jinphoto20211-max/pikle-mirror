@@ -60,6 +60,9 @@ class SenderService : Service() {
         /** 프로젝션 화면이 멈춰 있을 때 마지막 프레임을 다시 보내는 간격 */
         private const val KEEPALIVE_FRAME_MS = 1000L
 
+        /** 캡처 루프가 물리 화면 크기를 다시 읽는 간격 */
+        private const val SCREEN_SIZE_TTL_MS = 500L
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -95,9 +98,14 @@ class SenderService : Service() {
     /** 메인폰이 연결돼 있는 동안 화면을 켜 둔다 */
     private var keepAwake: PowerManager.WakeLock? = null
 
-    private var lastFrameWidth = 0
-    private var lastFrameHeight = 0
     private var emptyFrames = 0
+
+    // ---- 0.1.5 물리 화면 크기 (상태바·내비바 포함) ------------------------------
+
+    /** 캡처 루프용 캐시. 매 프레임 WindowManager 를 조회하지 않도록 0.5초에 한 번만 갱신한다. */
+    private var cachedScreenW = 0
+    private var cachedScreenH = 0
+    private var cachedScreenAt = 0L
 
     // ---- 0.1.4 파이프라인 상태 -------------------------------------------------
 
@@ -284,7 +292,13 @@ class SenderService : Service() {
                 val interval = 1000L / fps
                 try {
                     if (clientCount > 0 && keepAwake?.isHeld != true) acquireKeepAwake()
-                    projection?.let { it.frameIntervalMs = interval }
+                    projection?.let { proj ->
+                        proj.frameIntervalMs = interval
+                        // 화면을 회전하면 물리 크기가 바뀐다 → 캡처 크기도 같이 맞춰야
+                        // 뷰어 비율과 터치 좌표가 어긋나지 않는다.
+                        val (rw, rh) = screenSizeCached()
+                        proj.ensureSize(rw, rh)
+                    }
                     val bitmap = captureFrame()
                     if (bitmap != null) {
                         emptyFrames = 0
@@ -385,7 +399,6 @@ class SenderService : Service() {
             if (bitmap != null) {
                 lastProjectionFrameAt = SystemClock.elapsedRealtime()
                 setCaptureSource("MediaProjection")
-                noteFrameSize(bitmap)
                 return bitmap
             }
             // 화면 변화가 없어 새 프레임이 없는 경우 → 이번 주기는 건너뛴다.
@@ -397,13 +410,6 @@ class SenderService : Service() {
             Log.w(TAG, "projection gives no frame · falling back to accessibility")
         }
         return tryAccessibilityCapture()
-    }
-
-    private fun noteFrameSize(bitmap: Bitmap) {
-        if (bitmap.width != lastFrameWidth || bitmap.height != lastFrameHeight) {
-            lastFrameWidth = bitmap.width
-            lastFrameHeight = bitmap.height
-        }
     }
 
     /** 캡처 방식이 바뀌면 뷰어에 한 번만 알린다 (프로젝션이 실제로 쓰이는지 확인용). */
@@ -437,7 +443,6 @@ class SenderService : Service() {
         }
         val bmp = bitmap ?: return null
         setCaptureSource("접근성")
-        noteFrameSize(bmp)
         return bmp
     }
 
@@ -472,19 +477,26 @@ class SenderService : Service() {
 
     // ------------------------------------------------------------ 화면 크기
 
-    private fun screenSize(): Pair<Int, Int> {
-        if (lastFrameWidth > 0 && lastFrameHeight > 0) {
-            return lastFrameWidth to lastFrameHeight
+    /**
+     * 터치 좌표 변환용 **전체 물리 화면** 크기.
+     *
+     * 0.1.5 이전에는 캡처 프레임 크기를 우선 썼는데, MediaProjection 프레임이 앱 영역 크기여서
+     * `dispatchGesture`(전체 화면 기준)보다 항상 위쪽에 찍혔다. 이제 캡처와 같은
+     * [RealScreen] 값을 쓰고, 프레임 크기에는 의존하지 않는다.
+     */
+    private fun screenSize(): Pair<Int, Int> = RealScreen.size(this)
+
+    /** 캡처 루프 전용 — 화면 회전을 놓치지 않을 만큼만 자주 다시 읽는다. */
+    private fun screenSizeCached(): Pair<Int, Int> {
+        val now = SystemClock.elapsedRealtime()
+        if (cachedScreenW > 0 && cachedScreenH > 0 && now - cachedScreenAt < SCREEN_SIZE_TTL_MS) {
+            return cachedScreenW to cachedScreenH
         }
-        projection?.let { if (it.width > 0) return it.width to it.height }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val wm = getSystemService(WindowManager::class.java)
-            val bounds = wm.currentWindowMetrics.bounds
-            bounds.width() to bounds.height()
-        } else {
-            val dm = resources.displayMetrics
-            dm.widthPixels to dm.heightPixels
-        }
+        val (w, h) = RealScreen.size(this)
+        cachedScreenW = w
+        cachedScreenH = h
+        cachedScreenAt = now
+        return w to h
     }
 
     private fun sendHello() {

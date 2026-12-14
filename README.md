@@ -23,10 +23,11 @@
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
 | 예비 캡처 | **캡처 1순위는 MediaProjection**(화면 보기), 접근성은 폴백. 터치·키 제어는 접근성 서비스가 담당 |
 | 속도 (0.1.4) | 캡처(생산자)/인코딩·전송(소비자) 파이프라인 분리 + 최신 프레임 1장만 유지(밀리면 버림) · 터치 직후 50ms 에 다음 프레임 즉시 캡처 · 기본 `480px / 화질 50 / 12fps` |
+| 좌표 (0.1.5) | 캡처·터치 모두 **상태바·내비바 포함 전체 물리 화면** 기준 — `dispatchGesture` 와 1:1 로 맞춰 탭이 위로 밀리지 않음 · 화면 회전 시 캡처 크기 자동 재조정 · 미니창 `fitCenter` 여백 제외하고 좌표 매핑 |
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.1.4.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.4.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.1.5.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.5.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -70,7 +71,7 @@ curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clien
 
 **공기계 → 메인폰**
 - 바이너리 프레임 = JPEG 한 장
-- 텍스트: `{"type":"hello","name":"서브폰","w":1080,"h":2400,"fps":8,"source":"접근성"}`
+- 텍스트: `{"type":"hello","name":"서브폰","w":1080,"h":2400,"fps":8,"source":"접근성"}` — `w`/`h` 는 **상태바·내비바까지 포함한 전체 물리 화면** 크기(0.1.5)
 - 텍스트: `{"type":"status","message":"..."}`, `{"type":"pong"}`
 
 **메인폰 → 공기계** (좌표는 모두 화면 기준 정규화 0..1)

@@ -25,6 +25,11 @@ import java.util.concurrent.atomic.AtomicReference
  *    프레임만 변환하고 나머지는 즉시 버린다(버퍼는 바로 반환).
  *  - 프레임은 항상 **최신 1장**만 보관한다. 인코딩이 밀리면 예전 프레임은 재활용해 버린다.
  *
+ * 0.1.5: 가상 디스플레이 크기를 `resources.displayMetrics`(상태바·내비바 제외)가 아니라
+ * **전체 물리 화면([RealScreen])** 으로 만든다. 캡처 프레임과 `dispatchGesture` 좌표가
+ * 1:1 로 맞아야 탭이 정확한 위치에 찍힌다.
+ * 화면을 회전하면 물리 크기가 바뀌므로 [ensureSize] 로 ImageReader/VirtualDisplay 크기를 맞춘다.
+ *
  * 주의: 이 경로는 화면 "보기"만 된다. 터치 전달은 접근성 서비스가 필요하다.
  */
 class ProjectionCapture(private val context: Context) {
@@ -37,6 +42,10 @@ class ProjectionCapture(private val context: Context) {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var readerThread: HandlerThread? = null
+    private var readerHandler: Handler? = null
+
+    /** ImageReader/VirtualDisplay 크기 생성·교체를 직렬화한다 (회전 중 프레임 콜백과 경합 방지). */
+    private val sizeLock = Any()
 
     /** 최신 프레임 1장. 소비자(grab)가 꺼내 가면 비워진다. */
     private val frame = AtomicReference<Bitmap?>(null)
@@ -50,6 +59,7 @@ class ProjectionCapture(private val context: Context) {
 
     private var lastConvertAt = 0L
 
+    /** 현재 ImageReader/VirtualDisplay 크기 (= 전체 물리 화면 크기). */
     @Volatile
     var width: Int = 0
         private set
@@ -57,6 +67,8 @@ class ProjectionCapture(private val context: Context) {
     @Volatile
     var height: Int = 0
         private set
+
+    private var dpi: Int = 0
 
     val isRunning: Boolean
         get() = projection != null
@@ -71,10 +83,9 @@ class ProjectionCapture(private val context: Context) {
             null
         } ?: return false
 
-        val metrics = context.resources.displayMetrics
-        val w = metrics.widthPixels
-        val h = metrics.heightPixels
-        val dpi = metrics.densityDpi
+        // 0.1.5: 앱 영역(displayMetrics)이 아니라 상태바·내비바까지 포함한 전체 화면 크기.
+        val (w, h) = RealScreen.size(context)
+        val density = context.resources.displayMetrics.densityDpi
         if (w <= 0 || h <= 0) return false
 
         try {
@@ -93,61 +104,20 @@ class ProjectionCapture(private val context: Context) {
                 "pickle-mirror",
                 w,
                 h,
-                dpi,
+                density,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.surface,
                 null,
                 null
             )
-            reader.setOnImageAvailableListener({ r ->
-                val image = try {
-                    r.acquireLatestImage()
-                } catch (e: Exception) {
-                    null
-                } ?: return@setOnImageAvailableListener
-
-                try {
-                    // 보낼 주기보다 촘촘한 프레임은 변환 없이 버린다 (버퍼는 finally 에서 즉시 반환).
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastConvertAt < frameIntervalMs) return@setOnImageAvailableListener
-
-                    val plane = image.planes[0]
-                    val pixelStride = plane.pixelStride
-                    val rowStride = plane.rowStride
-                    val rowPadding = rowStride - pixelStride * w
-                    val paddedWidth = w + rowPadding / pixelStride
-                    val padded = Bitmap.createBitmap(paddedWidth, h, Bitmap.Config.ARGB_8888)
-                    plane.buffer.rewind()
-                    padded.copyPixelsFromBuffer(plane.buffer)
-                    val cropped = if (paddedWidth == w) {
-                        padded
-                    } else {
-                        Bitmap.createBitmap(padded, 0, 0, w, h).also { padded.recycle() }
-                    }
-                    lastConvertAt = SystemClock.elapsedRealtime()
-                    val old = frame.getAndSet(cropped)
-                    if (old != null && old !== cropped) {
-                        try {
-                            old.recycle()
-                        } catch (ignored: Exception) {
-                            // 무시
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "frame convert failed", e)
-                } finally {
-                    try {
-                        image.close()
-                    } catch (e: Exception) {
-                        // 무시
-                    }
-                }
-            }, handler)
 
             projection = mp
+            readerThread = thread
+            readerHandler = handler
+            dpi = density
+            reader.setOnImageAvailableListener(imageListener, handler)
             imageReader = reader
             virtualDisplay = display
-            readerThread = thread
             width = w
             height = h
             Log.i(TAG, "projection started ${w}x$h")
@@ -159,28 +129,130 @@ class ProjectionCapture(private val context: Context) {
         }
     }
 
+    /**
+     * 화면 회전 등으로 전체 화면 크기가 바뀌면 ImageReader/VirtualDisplay 를 같은 크기로 맞춘다.
+     * (가상 디스플레이를 만들 때의 토큰은 재사용할 수 없으므로 resize/setSurface 로 처리한다.)
+     */
+    fun ensureSize(w: Int, h: Int): Boolean {
+        if (w <= 0 || h <= 0) return false
+        synchronized(sizeLock) {
+            val display = virtualDisplay ?: return false
+            if (w == width && h == height) return true
+            val handler = readerHandler ?: return false
+            return try {
+                val newReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+                newReader.setOnImageAvailableListener(imageListener, handler)
+                display.resize(w, h, dpi)
+                display.setSurface(newReader.surface)
+                val old = imageReader
+                imageReader = newReader
+                width = w
+                height = h
+                try {
+                    old?.setOnImageAvailableListener(null, null)
+                    old?.close()
+                } catch (e: Exception) {
+                    // 무시
+                }
+                // 비율이 다른 이전 프레임은 뷰어 좌표가 어긋나므로 버린다.
+                val stale = frame.getAndSet(null)
+                if (stale != null) {
+                    try {
+                        stale.recycle()
+                    } catch (ignored: Exception) {
+                        // 무시
+                    }
+                }
+                lastConvertAt = 0L
+                Log.i(TAG, "projection resized to ${w}x$h")
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "projection resize failed", e)
+                false
+            }
+        }
+    }
+
+    /** 새 화면 프레임 처리 — 크기는 인자로 받은 Image 그대로 쓴다(회전 후에도 안전). */
+    private val imageListener = ImageReader.OnImageAvailableListener { r ->
+        val image = try {
+            r.acquireLatestImage()
+        } catch (e: Exception) {
+            null
+        } ?: return@OnImageAvailableListener
+
+        try {
+            // 보낼 주기보다 촘촘한 프레임은 변환 없이 버린다 (버퍼는 finally 에서 즉시 반환).
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastConvertAt < frameIntervalMs) return@OnImageAvailableListener
+
+            val iw = image.width
+            val ih = image.height
+            if (iw <= 0 || ih <= 0) return@OnImageAvailableListener
+            val plane = image.planes[0]
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * iw
+            val paddedWidth = iw + rowPadding / pixelStride
+            val padded = Bitmap.createBitmap(paddedWidth, ih, Bitmap.Config.ARGB_8888)
+            plane.buffer.rewind()
+            padded.copyPixelsFromBuffer(plane.buffer)
+            val cropped = if (paddedWidth == iw) {
+                padded
+            } else {
+                Bitmap.createBitmap(padded, 0, 0, iw, ih).also { padded.recycle() }
+            }
+            lastConvertAt = SystemClock.elapsedRealtime()
+            val old = frame.getAndSet(cropped)
+            if (old != null && old !== cropped) {
+                try {
+                    old.recycle()
+                } catch (ignored: Exception) {
+                    // 무시
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "frame convert failed", e)
+        } finally {
+            try {
+                image.close()
+            } catch (e: Exception) {
+                // 무시
+            }
+        }
+    }
+
     /** 가장 최근 프레임. 새 프레임이 없으면 null. 반환한 Bitmap 은 호출한 쪽이 재활용한다. */
     fun grab(): Bitmap? = frame.getAndSet(null)
 
     fun release() {
+        val display: VirtualDisplay?
+        val reader: ImageReader?
+        synchronized(sizeLock) {
+            display = virtualDisplay
+            reader = imageReader
+            virtualDisplay = null
+            imageReader = null
+            width = 0
+            height = 0
+        }
         try {
-            virtualDisplay?.release()
+            display?.release()
         } catch (e: Exception) {
             // 무시
         }
-        virtualDisplay = null
         try {
-            imageReader?.close()
+            reader?.close()
         } catch (e: Exception) {
             // 무시
         }
-        imageReader = null
         try {
             readerThread?.quitSafely()
         } catch (e: Exception) {
             // 무시
         }
         readerThread = null
+        readerHandler = null
         try {
             projection?.stop()
         } catch (e: Exception) {
