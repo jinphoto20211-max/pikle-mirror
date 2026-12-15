@@ -93,12 +93,13 @@
                 android:contentDescription="@string/app_name"
                 android:scaleType="fitCenter" />
 
-            <!-- 0.2.0: H.264 하드웨어 디코더 출력 (JPEG 일 때는 숨김) -->
+            <!-- 0.2.0: H.264 하드웨어 디코더 출력 (JPEG 일 때는 숨김)
+                 0.2.1: TextureView 는 배경 drawable 을 지원하지 않는다(inflate 시 UnsupportedOperationException).
+                 검은 바탕은 부모 imageHolder 의 android:background 가 담당한다. -->
             <TextureView
                 android:id="@+id/videoView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="#000000"
                 android:visibility="gone" />
 
             <TextView

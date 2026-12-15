@@ -1,7 +1,7 @@
 # 피클 미러 (Pickle Mirror)
 
 메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
-미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.0 · H.264 60fps)
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.1 · H.264 60fps)
 
 - APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
 - 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
@@ -21,6 +21,7 @@
 | H.264 (0.2.0) | 공기계 `MediaProjection` → `MediaCodec.createInputSurface()` **zero-copy 하드웨어 인코딩**(최대 60fps) · 메인폰은 `TextureView` + 하드웨어 디코더로 렌더 · 새 뷰어 접속 시 **SPS/PPS 즉시 전송 + IDR 키프레임 요청**으로 첫 화면 지연 없음 · 회전/해상도 변경 시 인코더·디코더 자동 재초기화 |
 | 스트리밍 설정 (0.2.0) | **자동(H.264 우선) / H.264 전용 / 호환 JPEG** · 목표 FPS(15~60, 기본 60) · 해상도(가로 px, 기본 720) · 비트레이트(기본 6000kbps). H.264 불가·실패 시 JPEG 로 자동 폴백 |
 | 투명도·모서리 | H.264(TextureView)에서도 창 `LayoutParams.alpha` 와 둥근 모서리(`clipToOutline`)가 그대로 유지 |
+| 안정성 (0.2.1) | `TextureView` 에 `android:background` 를 주면 inflate 즉시 `UnsupportedOperationException` 으로 서비스가 죽는다 → 제거하고 검은 바탕은 부모 `imageHolder` 가 담당. 레이아웃 회귀 테스트(`LayoutXmlSafetyTest`) 추가 |
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
@@ -30,7 +31,7 @@
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.2.0.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.0.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.2.1.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.1.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
