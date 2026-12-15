@@ -2,19 +2,21 @@ package com.naeun.picklemirror.sender
 
 import android.app.Notification
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
 import android.app.KeyguardManager
 import android.os.PowerManager
-import android.view.WindowManager
 import com.naeun.picklemirror.Notifs
 import com.naeun.picklemirror.Prefs
+import com.naeun.picklemirror.proto.StreamSize
+import com.naeun.picklemirror.proto.WireProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,7 +37,12 @@ import kotlin.coroutines.resume
 /**
  * 공기계에서 도는 화면 송신 서비스.
  *
- * - 내장 WebSocket 서버(기본 8765)를 열고, 접속한 메인폰으로 JPEG 프레임을 보낸다.
+ * - 내장 WebSocket 서버(기본 8765)를 열고, 접속한 메인폰으로 화면을 보낸다.
+ * - 0.2.0 부터 화면은 두 가지 경로로 보낸다:
+ *   1) **H.264 하드웨어 인코딩** ([H264Streamer]) — MediaProjection 의 VirtualDisplay 를
+ *      `MediaCodec.createInputSurface()` 에 직접 연결(zero-copy). 목표 60fps.
+ *   2) **호환 JPEG** (0.1.5 방식) — MediaProjection 프레임 캡처 또는 접근성 캡처.
+ *   H.264 를 시작할 수 없으면(권한 거부·인코더 실패·호환 모드 설정) 자동으로 JPEG 로 폴백한다.
  * - 메인폰이 보낸 tap / swipe / key / text JSON 을 접근성 서비스로 실행한다.
  */
 class SenderService : Service() {
@@ -51,7 +58,7 @@ class SenderService : Service() {
 
         private const val NOTIF_ID = 21
 
-        /** 캡처 루프 fps 상한 (예전에는 20/24 로 묶여 있었다) */
+        /** JPEG 경로 캡처 루프 fps 상한 */
         private const val MAX_FPS = 24
 
         /** 터치·키 직후 다음 캡처를 당길 때 기다리는 시간 */
@@ -79,6 +86,16 @@ class SenderService : Service() {
         var captureSource: String = "-"
             private set
 
+        /** H.264 스트리밍 중이면 "H.264 720x1560 · 60fps", JPEG 이면 "JPEG" */
+        @Volatile
+        var streamInfo: String = "-"
+            private set
+
+        /** 화면 캡처(MediaProjection) 동의를 받아 캡처가 돌고 있는지 — 설정 화면 안내용 */
+        @Volatile
+        var projectionActive: Boolean = false
+            private set
+
         /** 설정 화면이 상태를 읽어 가기 위한 최소한의 핸들. */
         @Volatile
         var instance: SenderService? = null
@@ -90,7 +107,20 @@ class SenderService : Service() {
 
     private var server: MirrorWsServer? = null
     private var loopJob: Job? = null
+
+    /** JPEG 폴백 경로의 캡처기 */
+    @Volatile
     private var projection: ProjectionCapture? = null
+
+    /** H.264 경로의 인코더 */
+    @Volatile
+    private var h264: H264Streamer? = null
+
+    /** 마지막으로 받은 화면 캡처 동의 (H.264 ↔ JPEG 전환에 재사용) */
+    private var projectionToken: MediaProjection? = null
+
+    @Volatile
+    private var h264Config: ByteArray? = null
 
     /** 화면을 깨우는 8초짜리 펄스 */
     private var wakePulse: PowerManager.WakeLock? = null
@@ -149,6 +179,7 @@ class SenderService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_PROJECTION -> {
+                if (!isRunning) startServer()
                 val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 val data = if (Build.VERSION.SDK_INT >= 33) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -183,8 +214,8 @@ class SenderService : Service() {
     private fun buildNotification(): Notification {
         val text = when {
             !isRunning -> "대기 중 · 아래에서 '송신 시작'을 누르세요"
-            clientCount > 0 -> "송신 중 · 메인폰 ${clientCount}대 연결됨 · 포트 ${prefs.port}"
-            else -> "송신 중 · 메인폰 연결 대기 · 포트 ${prefs.port}"
+            clientCount > 0 -> "송신 중 · 메인폰 ${clientCount}대 연결됨 · $streamInfo · 포트 ${prefs.port}"
+            else -> "송신 중 · 메인폰 연결 대기 · $streamInfo · 포트 ${prefs.port}"
         }
         return Notifs.build(this, Notifs.CHANNEL_SENDER, "피클 미러 · 화면 송신", text, true)
     }
@@ -216,7 +247,7 @@ class SenderService : Service() {
                 }
                 refreshNotification()
             },
-            onConnected = { sendHello() },
+            onConnected = { client -> onViewerConnected(client) },
             onText = { text -> handleCommand(text) },
             onWake = { reason -> wakeFromHttp(reason) }
         ).also { it.start() }
@@ -226,6 +257,23 @@ class SenderService : Service() {
         refreshNotification()
         startLoop()
         Log.i(TAG, "sender started on $port")
+    }
+
+    /** 새 뷰어가 붙으면: 인사(화면 크기) → H.264 면 SPS/PPS 즉시 → IDR 요청. */
+    private fun onViewerConnected(client: MirrorWsServer.Client) {
+        sendHello()
+        val streamer = h264
+        if (streamer != null) {
+            val cfg = streamer.config ?: h264Config
+            if (cfg != null) {
+                client.sendBinary(WireProtocol.configFrame(cfg), keyFrame = true)
+            }
+            streamer.requestSyncFrame()
+            sendStatus("H.264 ${streamer.spec.width}x${streamer.spec.height} · ${streamer.spec.fps}fps 로 보내는 중")
+        } else {
+            // JPEG 경로: 마지막 화면을 바로 한 장 보내 첫 화면을 빨리 띄운다.
+            lastJpeg?.let { client.sendBinary(WireProtocol.jpegFrame(it), keyFrame = true) }
+        }
     }
 
     private fun shutdown() {
@@ -242,11 +290,11 @@ class SenderService : Service() {
             // 무시
         }
         server = null
-        projection?.release()
-        projection = null
+        stopStreaming()
         isRunning = false
         clientCount = 0
         lastStatus = "중지됨"
+        streamInfo = "-"
         instance = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -264,8 +312,7 @@ class SenderService : Service() {
             // 무시
         }
         server = null
-        projection?.release()
-        projection = null
+        stopStreaming()
         isRunning = false
         instance = null
         super.onDestroy()
@@ -274,8 +321,9 @@ class SenderService : Service() {
     // ------------------------------------------------------------ 캡처 루프
 
     /**
-     * 캡처(생산자)와 인코딩·전송(소비자)을 분리한다.
+     * JPEG 경로에서 캡처(생산자)와 인코딩·전송(소비자)을 분리한다.
      * 캡처는 1000/fps 간격으로 계속 돌고, 인코딩이 느리면 최신 프레임만 남기고 오래된 것은 버린다.
+     * H.264 경로에서는 이 루프가 캡처를 하지 않고, 화면 회전/설정 변경만 감시한다.
      */
     private fun startLoop() {
         loopJob?.cancel()
@@ -292,6 +340,15 @@ class SenderService : Service() {
                 val interval = 1000L / fps
                 try {
                     if (clientCount > 0 && keepAwake?.isHeld != true) acquireKeepAwake()
+
+                    val streamer = h264
+                    if (streamer != null) {
+                        // H.264 는 인코더가 알아서 프레임을 밀어 준다. 여기서는 회전·해상도 변경만 본다.
+                        ensureStreamSpec(streamer)
+                        delay(400)
+                        continue
+                    }
+
                     projection?.let { proj ->
                         proj.frameIntervalMs = interval
                         // 화면을 회전하면 물리 크기가 바뀐다 → 캡처 크기도 같이 맞춰야
@@ -327,6 +384,37 @@ class SenderService : Service() {
             }
         }
     }
+
+    /** 목표 해상도·fps·비트레이트가 바뀌었으면(회전 포함) 같은 VirtualDisplay 위에서 인코더만 교체한다. */
+    private fun ensureStreamSpec(streamer: H264Streamer) {
+        val target = desiredSpec()
+        if (target == streamer.spec) return
+        if (streamer.reconfigure(target)) {
+            streamInfo = streamLabel(target)
+            lastStatus = "해상도 변경 · ${target.width}x${target.height}"
+            Log.i(TAG, "h264 reconfigured ${target.width}x${target.height}")
+            refreshNotification()
+            sendHello()
+        } else {
+            Log.w(TAG, "h264 reconfigure failed · dropping to jpeg")
+            sendStatus("H.264 재설정 실패 · 호환 JPEG 로 전환")
+            h264 = null
+            streamer.stop()
+            streamInfo = "JPEG"
+            // 같은 화면 캡처 동의로 JPEG 경로를 다시 붙인다 (없으면 접근성 캡처).
+            val token = projectionToken
+            if (token != null) startJpegProjection(token)
+        }
+    }
+
+    private fun desiredSpec(): H264Streamer.Spec {
+        val (sw, sh) = screenSizeCached()
+        val (w, h) = StreamSize.scaled(sw, sh, prefs.streamMaxWidth)
+        return H264Streamer.Spec(w, h, prefs.streamFps, prefs.streamBitrateKbps)
+    }
+
+    private fun streamLabel(spec: H264Streamer.Spec) =
+        "H.264 ${spec.width}x${spec.height} · ${spec.fps}fps"
 
     /** JPEG 인코딩과 WebSocket 쓰기를 캡처 루프에서 떼어낸 소비자 코루틴. */
     private fun startEncoder() {
@@ -383,6 +471,7 @@ class SenderService : Service() {
         scope.launch {
             delay(delayMs)
             poke.trySend(Unit)
+            // H.264 는 인코더가 화면 변화를 그대로 물어 가므로 터치 직후 IDR 까지는 필요 없다.
         }
     }
 
@@ -501,13 +590,20 @@ class SenderService : Service() {
 
     private fun sendHello() {
         val (w, h) = screenSize()
+        val streamer = h264
         val json = JSONObject()
         json.put("type", "hello")
         json.put("name", prefs.viewerName)
         json.put("w", w)
         json.put("h", h)
-        json.put("fps", prefs.fps)
+        json.put("fps", streamer?.spec?.fps ?: prefs.fps)
         json.put("source", captureSource)
+        json.put("stream", if (streamer != null) "h264" else "jpeg")
+        if (streamer != null) {
+            json.put("sw", streamer.spec.width)
+            json.put("sh", streamer.spec.height)
+            json.put("bitrate", streamer.spec.bitrateKbps)
+        }
         server?.sendTextToAll(json.toString())
     }
 
@@ -573,6 +669,15 @@ class SenderService : Service() {
                 if (obj.has("fps")) prefs.fps = obj.optInt("fps", prefs.fps)
                 if (obj.has("quality")) prefs.quality = obj.optInt("quality", prefs.quality)
                 if (obj.has("maxWidth")) prefs.maxWidth = obj.optInt("maxWidth", prefs.maxWidth)
+                if (obj.has("streamFps")) prefs.streamFps = obj.optInt("streamFps", prefs.streamFps)
+                if (obj.has("streamWidth")) {
+                    prefs.streamMaxWidth = obj.optInt("streamWidth", prefs.streamMaxWidth)
+                }
+                if (obj.has("streamBitrate")) {
+                    prefs.streamBitrateKbps = obj.optInt("streamBitrate", prefs.streamBitrateKbps)
+                }
+                // H.264 비트레이트는 재시작 없이 바로 반영
+                h264?.updateBitrate(prefs.streamBitrateKbps)
             }
         }
     }
@@ -755,22 +860,130 @@ class SenderService : Service() {
         }
     }
 
-    // ------------------------------------------------------------ 예비 캡처
+    // ------------------------------------------------------------ 화면 캡처 시작 (H.264 / JPEG)
 
+    /**
+     * 사용자가 허용한 화면 캡처 동의로 스트리밍을 시작한다.
+     * 1순위 H.264(자동·전용 모드), 실패하거나 호환 JPEG 모드면 기존 JPEG 경로로 폴백.
+     */
     private fun startProjection(resultCode: Int, data: Intent) {
-        projection?.release()
+        stopStreaming()
         // Android 14 부터는 getMediaProjection() 전에 mediaProjection 타입 포그라운드 서비스가
         // 이미 떠 있어야 한다. 순서를 반드시 지킨다.
         startForegroundInternal(dataSync = true, withProjection = true)
         lastProjectionFrameAt = 0L
         projectionStartedAt = SystemClock.elapsedRealtime()
-        projection = ProjectionCapture(this).also { it.start(resultCode, data) }
-        if (projection?.isRunning == true) {
-            captureSource = "MediaProjection"
-            lastStatus = if (isRunning) "송신 중 · 예비 캡처" else "예비 캡처 준비됨"
-            refreshNotification()
-        } else {
-            lastStatus = "예비 캡처 시작 실패"
+
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        val mp = try {
+            manager?.getMediaProjection(resultCode, data)
+        } catch (e: Exception) {
+            Log.e(TAG, "getMediaProjection failed", e)
+            null
         }
+        if (mp == null) {
+            lastStatus = "화면 캡처 시작 실패"
+            sendStatus("화면 캡처를 시작하지 못했어요 · 접근성 캡처로 계속합니다")
+            return
+        }
+        projectionToken = mp
+
+        if (prefs.wantsH264 && startH264(mp)) return
+
+        if (prefs.wantsH264) {
+            sendStatus("H.264 를 시작하지 못했어요 · 호환 JPEG 로 전환합니다")
+        }
+        startJpegProjection(mp)
+    }
+
+    /** H.264 인코더를 붙인다. 실패하면 false (호출한 쪽이 JPEG 로 폴백). */
+    private fun startH264(mp: MediaProjection): Boolean {
+        val spec = desiredSpec()
+        val streamer = H264Streamer(
+            projection = mp,
+            displayName = "pickle-mirror-h264",
+            dpi = resources.displayMetrics.densityDpi,
+            spec = spec,
+            listener = object : H264Streamer.Listener {
+                override fun onConfig(config: ByteArray) {
+                    h264Config = config
+                    // 설정을 못 받은 뷰어가 있으면 바로 보정해 준다 (새로 붙은 뷰어는 접속 콜백에서도 받는다).
+                    server?.broadcastConfig(config)
+                }
+
+                override fun onAccessUnit(data: ByteArray, keyFrame: Boolean, ptsUs: Long) {
+                    server?.broadcastAccessUnit(data, keyFrame, ptsUs)
+                }
+
+                override fun onStopped(reason: String) {
+                    scope.launch { onProjectionStopped(reason) }
+                }
+            }
+        )
+        if (!streamer.start()) {
+            streamer.stop()
+            return false
+        }
+        h264 = streamer
+        projection = null
+        projectionActive = true
+        captureSource = "MediaProjection(H.264)"
+        streamInfo = streamLabel(spec)
+        lastStatus = "H.264 스트리밍 중 · ${spec.width}x${spec.height}"
+        sendStatus("H.264 스트리밍 시작 · ${spec.width}x${spec.height} ${spec.fps}fps")
+        refreshNotification()
+        return true
+    }
+
+    /** 예전 JPEG 경로(MediaProjection 프레임 → JPEG). 실패하면 접근성 캡처로 넘어간다. */
+    private fun startJpegProjection(mp: MediaProjection) {
+        h264 = null
+        projection = ProjectionCapture(this).also { it.start(mp) }
+        if (projection?.isRunning == true) {
+            projectionActive = true
+            captureSource = "MediaProjection"
+            streamInfo = "JPEG"
+            lastStatus = if (isRunning) "송신 중 · JPEG" else "JPEG 캡처 준비됨"
+        } else {
+            projectionActive = false
+            captureSource = "접근성"
+            streamInfo = "JPEG(접근성)"
+            lastStatus = "화면 캡처 실패 · 접근성 캡처 사용"
+            sendStatus("화면 캡처를 쓸 수 없어 접근성 캡처로 보냅니다 (속도가 느립니다)")
+        }
+        refreshNotification()
+    }
+
+    /** 프로젝션이 시스템에서 중지됐을 때 (사용자가 캡처 중지/다른 앱이 종료). */
+    private fun onProjectionStopped(reason: String) {
+        h264?.stop()
+        h264 = null
+        projection?.release()
+        projection = null
+        projectionToken = null
+        h264Config = null
+        projectionActive = false
+        captureSource = "접근성"
+        streamInfo = "JPEG(접근성)"
+        lastStatus = reason
+        sendStatus("$reason · 접근성 캡처로 계속합니다")
+        refreshNotification()
+    }
+
+    private fun stopStreaming() {
+        h264?.stop()
+        h264 = null
+        projection?.release()
+        projection = null
+        try {
+            projectionToken?.stop()
+        } catch (e: Exception) {
+            // 무시
+        }
+        projectionToken = null
+        h264Config = null
+        lastProjectionFrameAt = 0L
+        projectionActive = false
+        streamInfo = "JPEG"
     }
 }

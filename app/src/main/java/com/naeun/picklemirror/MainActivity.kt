@@ -47,6 +47,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inputMcpToken: EditText
     private lateinit var inputFps: EditText
     private lateinit var inputQuality: EditText
+    private lateinit var radioStreamAuto: RadioButton
+    private lateinit var radioStreamH264: RadioButton
+    private lateinit var radioStreamJpeg: RadioButton
+    private lateinit var inputStreamFps: EditText
+    private lateinit var inputStreamWidth: EditText
+    private lateinit var inputStreamBitrate: EditText
     private lateinit var inputAlpha: SeekBar
     private lateinit var textAlpha: TextView
     private lateinit var textViewerStatus: TextView
@@ -72,7 +78,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(SenderService.EXTRA_RESULT_DATA, data)
             }
             ContextCompat.startForegroundService(this, intent)
-            toast("화면 캡처를 허용했어요 (예비 캡처)")
+            toast("화면 캡처를 허용했어요 · H.264 로 보냅니다")
         } else {
             toast("화면 캡처가 취소됐어요")
         }
@@ -113,6 +119,12 @@ class MainActivity : AppCompatActivity() {
         inputMcpToken = findViewById(R.id.inputMcpToken)
         inputFps = findViewById(R.id.inputFps)
         inputQuality = findViewById(R.id.inputQuality)
+        radioStreamAuto = findViewById(R.id.radioStreamAuto)
+        radioStreamH264 = findViewById(R.id.radioStreamH264)
+        radioStreamJpeg = findViewById(R.id.radioStreamJpeg)
+        inputStreamFps = findViewById(R.id.inputStreamFps)
+        inputStreamWidth = findViewById(R.id.inputStreamWidth)
+        inputStreamBitrate = findViewById(R.id.inputStreamBitrate)
         inputAlpha = findViewById(R.id.inputAlpha)
         textAlpha = findViewById(R.id.textAlpha)
         textViewerStatus = findViewById(R.id.textViewerStatus)
@@ -144,6 +156,11 @@ class MainActivity : AppCompatActivity() {
         radioAuto.setOnClickListener { switchProfile(Prefs.PROFILE_AUTO) }
         radioWs.setOnClickListener { savePrefs() }
         radioMcp.setOnClickListener { savePrefs() }
+
+        // 스트리밍 모드: 고르면 저장. H.264 를 고르면 캡처 동의를 안내한다.
+        radioStreamAuto.setOnClickListener { onStreamModeChanged() }
+        radioStreamH264.setOnClickListener { onStreamModeChanged() }
+        radioStreamJpeg.setOnClickListener { onStreamModeChanged() }
 
         // 미니창 투명도: 저장 + 떠 있는 창에 실시간 반영
         inputAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -200,6 +217,14 @@ class MainActivity : AppCompatActivity() {
         inputFps.setText(prefs.fps.toString())
         inputQuality.setText(prefs.quality.toString())
         inputPort.setText(prefs.port.toString())
+        when (prefs.streamMode) {
+            Prefs.STREAM_H264 -> radioStreamH264.isChecked = true
+            Prefs.STREAM_JPEG -> radioStreamJpeg.isChecked = true
+            else -> radioStreamAuto.isChecked = true
+        }
+        inputStreamFps.setText(prefs.streamFps.toString())
+        inputStreamWidth.setText(prefs.streamMaxWidth.toString())
+        inputStreamBitrate.setText(prefs.streamBitrateKbps.toString())
         syncAlpha()
     }
 
@@ -223,6 +248,16 @@ class MainActivity : AppCompatActivity() {
             startService(intent)
         } catch (e: Exception) {
             // 이미 꺼져 있으면 저장만 해 둔다
+        }
+    }
+
+    /** 스트리밍 모드 변경 — 저장하고, H.264 를 고르면 화면 캡처 동의를 안내한다. */
+    private fun onStreamModeChanged() {
+        savePrefs()
+        if (prefs.wantsH264 && !SenderService.projectionActive) {
+            toast("H.264 로 보내려면 [화면 캡처 허용]을 한 번 눌러 주세요")
+        } else if (!prefs.wantsH264) {
+            toast("호환 JPEG 모드 — 다음 송신 시작부터 적용 (최대 24fps)")
         }
     }
 
@@ -265,6 +300,14 @@ class MainActivity : AppCompatActivity() {
         inputFps.text.toString().toIntOrNull()?.let { prefs.fps = it }
         inputQuality.text.toString().toIntOrNull()?.let { prefs.quality = it }
         inputPort.text.toString().toIntOrNull()?.let { prefs.port = it }
+        prefs.streamMode = when {
+            radioStreamH264.isChecked -> Prefs.STREAM_H264
+            radioStreamJpeg.isChecked -> Prefs.STREAM_JPEG
+            else -> Prefs.STREAM_AUTO
+        }
+        inputStreamFps.text.toString().toIntOrNull()?.let { prefs.streamFps = it }
+        inputStreamWidth.text.toString().toIntOrNull()?.let { prefs.streamMaxWidth = it }
+        inputStreamBitrate.text.toString().toIntOrNull()?.let { prefs.streamBitrateKbps = it }
     }
 
     private fun refreshStatus() {
@@ -302,6 +345,7 @@ class MainActivity : AppCompatActivity() {
             append(if (senderRunning) "송신 중" else SenderService.lastStatus)
             if (senderRunning) {
                 append(" · 연결된 메인폰 ").append(SenderService.clientCount).append("대")
+                append(" · ").append(SenderService.streamInfo)
                 append(" · 캡처 ").append(SenderService.captureSource)
             }
         }
@@ -364,6 +408,10 @@ class MainActivity : AppCompatActivity() {
             Intent(this, SenderService::class.java).apply { action = SenderService.ACTION_START }
         )
         toast("화면 송신을 시작했어요 (포트 ${prefs.port})")
+        // H.264(60fps)는 화면 캡처 동의가 필요하다 → 아직 없으면 바로 물어본다.
+        if (prefs.wantsH264 && !SenderService.projectionActive) {
+            handler.postDelayed({ requestProjection() }, 400)
+        }
     }
 
     private fun stopSender() {
@@ -422,6 +470,8 @@ class MainActivity : AppCompatActivity() {
         1) 공기계(송신) 준비
            · 공기계에 이 APK를 설치하고 '공기계(송신)' 탭을 엽니다.
            · [접근성 서비스 켜기] → 목록에서 '피클 미러 화면 송신'을 켭니다. (1회)
+           · [화면 캡처 허용 (H.264 고속 스트리밍)]을 누르고 '지금 시작'을 고릅니다. (1회)
+             → H.264 하드웨어 인코딩으로 최대 60fps. 허용하지 않으면 예전처럼 JPEG(최대 24fps)로 보냅니다.
            · [송신 시작]을 누릅니다. 화면에 보이는 ws:// 주소를 메인폰에 입력합니다.
            · Tailscale두 폰이 같은 계정으로 연결돼 있어야 합니다.
            · 자동 잠금 해제를 위해 공기계 화면 잠금 방식은 '없음' 또는 '드래그(밀어서 잠금 해제)'로 두세요.
@@ -433,6 +483,8 @@ class MainActivity : AppCompatActivity() {
            · 🏠 집(WiFi) 주소와 🌍 외부(Tailscale) 주소를 각각 넣어 두고,
              🏠 집 / 🌍 외부 / 🔄 자동 중 하나를 고릅니다. (앱을 꺼도 계속 저장됨)
            · 🔄 자동은 집 주소로 먼저 붙고, 2.5초 안에 안 되면 외부 주소로 넘어갑니다.
+           · H.264 화면은 TextureView 로 그려 투명도·둥근 모서리가 그대로 유지되고,
+             탭 좌표도 레터박스 여백을 빼고 정확히 전달됩니다.
            · [🏠 집] / [🌍 외부] 스위치를 누르면 열려 있는 미니창이 바로 재연결됩니다.
 
         3) 미니창 조작
@@ -444,7 +496,9 @@ class MainActivity : AppCompatActivity() {
              메인폰 연결이 끊기면 공기계는 다시 화면이 꺼져 쉴 수 있습니다.
 
         ※ 연결 방식
-           · WebSocket: 공기계 앱이 직접 서버를 열어 5~15fps 실시간 (권장).
+           · WebSocket + H.264: 공기계 앱이 직접 서버를 열고 MediaCodec 하드웨어 인코더로
+             30~60fps 실시간 (0.2.0 권장). 스트리밍 모드는 '자동 / H.264 전용 / 호환 JPEG' 중 선택.
+           · WebSocket + JPEG(호환): 예전 방식. 5~15fps, 접근성 캡처일 때는 더 느립니다.
            · HTTP MCP: android-remote-control-mcp 같은 MCP 서버 주소를 넣어 폴링 (1~3fps).
              주소 예: http://100.64.0.5:8080/mcp , 토큰이 있으면 함께 입력.
 

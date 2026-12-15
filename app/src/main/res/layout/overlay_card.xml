@@ -93,6 +93,14 @@
                 android:contentDescription="@string/app_name"
                 android:scaleType="fitCenter" />
 
+            <!-- 0.2.0: H.264 하드웨어 디코더 출력 (JPEG 일 때는 숨김) -->
+            <TextureView
+                android:id="@+id/videoView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/frameStatus"
                 android:layout_width="wrap_content"

@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -18,6 +19,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -40,7 +42,7 @@ import com.naeun.picklemirror.R
  *  - 창 안을 탭/드래그하면 공기계로 터치·스와이프 전송
  *  - 하단 바: 뒤로 / 홈 / 최근앱 / 키보드 / 접기
  */
-class OverlayService : Service() {
+class OverlayService : Service(), VideoSink {
 
     companion object {
         private const val TAG = "PickleMirrorOverlay"
@@ -73,6 +75,7 @@ class OverlayService : Service() {
 
     private var root: View? = null
     private var image: ImageView? = null
+    private var videoView: TextureView? = null
     private var imageHolder: View? = null
     private var frameStatus: TextView? = null
     private var titleName: TextView? = null
@@ -92,8 +95,20 @@ class OverlayService : Service() {
     private var link: Link? = null
 
     private var big = false
+
+    /** 지금 H.264(TextureView) 로 그리는 중인지. JPEG 이면 ImageView. */
+    private var videoMode = false
+
+    /** 영상(프레임) 원본 크기 — 비율과 터치 좌표 보정에 쓴다. */
     private var videoWidth = 0
+    private var videoHeight = 0
+
+    /** 미니창의 화면 영역 너비(dp) — 작게/크게 버튼으로 바뀐다. */
+    private var windowWidth = 0
+
     private var aspectRatio = 2.22f
+
+    @Volatile
     private var lastFrameAt = 0L
     private var collapsed = false
 
@@ -105,9 +120,10 @@ class OverlayService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             val fresh = SystemClock.elapsedRealtime() - lastFrameAt < 2500
+            val hasFrame = if (videoMode) videoWidth > 0 else image?.drawable != null
             // 프레임이 오는 동안은 배지를 진하게, 끊기면 흐리게
             profileBadge?.alpha = if (fresh) 1.0f else 0.45f
-            if (!fresh && image?.drawable != null) {
+            if (!fresh && hasFrame) {
                 frameStatus?.visibility = View.VISIBLE
                 frameStatus?.text = lastStatus
             }
@@ -132,7 +148,7 @@ class OverlayService : Service() {
 
         big = prefs.big
         alphaPercent = prefs.overlayAlpha
-        videoWidth = dp(if (big) 320 else 150)
+        windowWidth = dp(if (big) 320 else 150)
         wm = getSystemService(WindowManager::class.java)
         attachOverlay()
         startLink()
@@ -218,6 +234,7 @@ class OverlayService : Service() {
         root = view
 
         image = view.findViewById(R.id.screenImage)
+        videoView = view.findViewById(R.id.videoView)
         imageHolder = view.findViewById(R.id.imageHolder)
         frameStatus = view.findViewById(R.id.frameStatus)
         titleName = view.findViewById(R.id.titleName)
@@ -260,7 +277,11 @@ class OverlayService : Service() {
 
         applyImageSize()
         wireTitleBar(view)
-        wireImage()
+        wireTouch(view.findViewById(R.id.screenImage))
+        videoView?.let { tv ->
+            wireTouch(tv)
+            tv.surfaceTextureListener = videoTextureListener
+        }
         wireButtons(view)
         applyAlpha(alphaPercent, save = false)
     }
@@ -323,8 +344,8 @@ class OverlayService : Service() {
     private fun applyImageSize() {
         val holder = imageHolder ?: return
         val lp = holder.layoutParams as? LinearLayout.LayoutParams ?: return
-        lp.width = videoWidth
-        lp.height = (videoWidth * aspectRatio).toInt().coerceAtLeast(dp(80))
+        lp.width = windowWidth
+        lp.height = (windowWidth * aspectRatio).toInt().coerceAtLeast(dp(80))
         holder.layoutParams = lp
     }
 
@@ -341,10 +362,10 @@ class OverlayService : Service() {
         view.findViewById<View>(R.id.btnSize).setOnClickListener {
             big = !big
             prefs.big = big
-            videoWidth = dp(if (big) 320 else 150)
+            windowWidth = dp(if (big) 320 else 150)
             btnSize?.text = if (big) "⤡" else "⤢"
             applyImageSize()
-            link?.setTargetWidth(videoWidth)
+            link?.setTargetWidth(windowWidth)
             lastStatus = if (big) "큰 창" else "작은 창"
         }
 
@@ -386,10 +407,14 @@ class OverlayService : Service() {
         restartLink()
     }
 
-    private fun wireImage() {
-        image?.setOnTouchListener { v, event ->
-            val width = v.width.coerceAtLeast(1).toFloat()
-            val height = v.height.coerceAtLeast(1).toFloat()
+    /**
+     * 터치를 공기계 좌표로 바꿔 보낸다. ImageView(JPEG)와 TextureView(H.264) 둘 다 같은 규칙:
+     * 뷰 안에서 영상이 실제로 그려진 영역([imageDrawRect])만 기준으로 정규화한다.
+     */
+    private fun wireTouch(v: View) {
+        v.setOnTouchListener { touched, event ->
+            val width = touched.width.coerceAtLeast(1).toFloat()
+            val height = touched.height.coerceAtLeast(1).toFloat()
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x
@@ -406,7 +431,7 @@ class OverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     // fitCenter 의 여백(레터박스)을 뺀, 비트맵이 실제로 그려진 영역 기준으로 정규화한다.
-                    val draw = imageDrawRect(v as? ImageView)
+                    val draw = imageDrawRect(touched)
                     val nx = normalize(event.x, 0f, width, draw?.left ?: 0f, draw?.width() ?: width)
                     val ny = normalize(event.y, 0f, height, draw?.top ?: 0f, draw?.height() ?: height)
                     val elapsed = (System.currentTimeMillis() - downAt).toInt()
@@ -433,13 +458,19 @@ class OverlayService : Service() {
     }
 
     /**
-     * ImageView(scaleType=fitCenter)에서 비트맵이 **실제로 그려진 영역**.
+     * 뷰 안에서 영상이 **실제로 그려진 영역**.
      *
-     * 창 비율과 프레임 비율이 조금이라도 다르면 fitCenter 가 위아래(또는 좌우)에 검은 여백을
-     * 만들기 때문에, 뷰 전체 크기로 나누면 여백만큼 좌표가 밀린다. imageMatrix 의 스케일·이동
-     * 값으로 비트맵 모서리에 정확히 맞춘다.
+     * 창 비율과 영상 비율이 조금이라도 다르면 fitCenter 가 위아래(또는 좌우)에 검은 여백을
+     * 만들기 때문에, 뷰 전체 크기로 나누면 여백만큼 좌표가 밀린다.
+     * - H.264(TextureView): 영상 크기와 뷰 크기로 fitCenter 사각형을 계산한다.
+     * - JPEG(ImageView): imageMatrix 의 스케일·이동 값으로 비트맵 모서리에 맞춘다.
      */
-    private fun imageDrawRect(iv: ImageView?): RectF? {
+    private fun imageDrawRect(view: View): RectF? {
+        if (videoMode) {
+            val box = Fit.fitCenter(videoWidth, videoHeight, view.width, view.height) ?: return null
+            return RectF(box.left, box.top, box.right, box.bottom)
+        }
+        val iv = view as? ImageView ?: image
         val drawable = iv?.drawable ?: return null
         val dw = drawable.intrinsicWidth.toFloat()
         val dh = drawable.intrinsicHeight.toFloat()
@@ -514,7 +545,10 @@ class OverlayService : Service() {
     private fun startLink() {
         val mode = prefs.viewerMode
         val client: Link = if (mode == Prefs.MODE_MCP) McpLink(prefs) else WsLink(prefs)
-        client.setTargetWidth(videoWidth)
+        client.setTargetWidth(windowWidth)
+        // H.264 수신 창구 — 이 서비스가 TextureView 에 직접 그린다.
+        client.setVideoSink(this)
+        videoView?.surfaceTexture?.let { client.setVideoSurface(it) }
         link = client
         lastStatus = "연결 중"
         client.connect(
@@ -550,6 +584,7 @@ class OverlayService : Service() {
         val newAspect = if (w > 0) h.toFloat() / w.toFloat() else aspectRatio
         main.post {
             val iv = image ?: return@post
+            if (videoMode) exitVideoMode()
             iv.setImageBitmap(bitmap)
             frameStatus?.visibility = View.GONE
             if (Math.abs(newAspect - aspectRatio) > 0.02f) {
@@ -557,6 +592,91 @@ class OverlayService : Service() {
                 applyImageSize()
             }
         }
+    }
+
+    // ------------------------------------------------------------ H.264 (TextureView)
+
+    /**
+     * TextureView 의 SurfaceTexture 준비/해제.
+     * H.264 모드에서 TextureView 를 VISIBLE 로 바꾸면 이 콜백이 오고, 그때 디코더 출력 Surface 를 넘긴다.
+     */
+    private val videoTextureListener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            Log.i(TAG, "texture available ${width}x$height")
+            link?.setVideoSurface(surface)
+        }
+
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+            // 창 크기 변경 — 다음 프레임이 그대로 채운다.
+        }
+
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            // 디코더가 이 SurfaceTexture 를 쓰고 있으면 먼저 놓아 준다.
+            link?.setVideoSurface(null)
+            return true
+        }
+
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+            lastFrameAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    override fun onVideoConfig(width: Int, height: Int) {
+        main.post { enterVideoMode(width, height) }
+    }
+
+    override fun onVideoSize(width: Int, height: Int) {
+        main.post {
+            if (width <= 0 || height <= 0) return@post
+            videoWidth = width
+            videoHeight = height
+            val ratio = height.toFloat() / width.toFloat()
+            if (Math.abs(ratio - aspectRatio) > 0.005f) {
+                aspectRatio = ratio
+                applyImageSize()
+            }
+        }
+    }
+
+    override fun onVideoFrame() {
+        lastFrameAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onJpegMode() {
+        main.post { exitVideoMode() }
+    }
+
+    /**
+     * H.264 모드로 전환한다. TextureView 를 보여 줘야 SurfaceTexture 가 만들어지고,
+     * 그 콜백에서 링크에 Surface 를 넘긴다. 투명도·둥근 모서리는 창 전체에 그대로 적용된다.
+     */
+    private fun enterVideoMode(width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            videoWidth = width
+            videoHeight = height
+            val ratio = height.toFloat() / width.toFloat()
+            if (Math.abs(ratio - aspectRatio) > 0.005f) {
+                aspectRatio = ratio
+                applyImageSize()
+            }
+        }
+        if (!videoMode) {
+            videoMode = true
+            image?.visibility = View.GONE
+            videoView?.visibility = View.VISIBLE
+            // 이미 SurfaceTexture 가 있으면(재연결) 바로 넘긴다.
+            videoView?.surfaceTexture?.let { link?.setVideoSurface(it) }
+        }
+        frameStatus?.visibility = View.GONE
+        lastStatus = if (videoWidth > 0) "H.264 화면 ${videoWidth}x${videoHeight}" else "H.264 화면"
+    }
+
+    /** JPEG 로 돌아왔을 때 — TextureView 는 숨기고 ImageView 를 쓴다. */
+    private fun exitVideoMode() {
+        if (!videoMode) return
+        videoMode = false
+        videoView?.visibility = View.GONE
+        image?.visibility = View.VISIBLE
     }
 
     private fun dp(value: Int): Int =

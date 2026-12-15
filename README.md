@@ -1,7 +1,7 @@
 # 피클 미러 (Pickle Mirror)
 
 메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
-미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (1단계 MVP)
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.0 · H.264 60fps)
 
 - APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
 - 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
@@ -17,7 +17,10 @@
 | 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 투명도 순환 ◐ / 접기 ▾ |
 | 투명도 | 미니창 전체 투명도 **30%~100%** — 설정 슬라이더 + 미니창 `◐` 버튼(100→75→50→35% 순환). `LayoutParams.alpha` 로 적용해 잔상 없음, 값은 저장·동기화 |
 | 자동 깨우기 | 연결 시 공기계 화면 점등(WakeLock 8초 펄스) → 투명 WakeActivity → 잠금이 남으면 접근성 스와이프 1회. 연결 유지 중엔 화면 켜 둠, 마지막 연결이 끊기면 즉시 해제해 다시 슬립 |
-| 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 JPEG 프레임 수신, JSON 명령 즉시 전송 |
+| 모드 A | **WebSocket 실시간** — 공기계(또는 미니PC 브리지)가 연 `ws://IP:8765` 에 접속해 화면 수신, JSON 명령 즉시 전송 |
+| H.264 (0.2.0) | 공기계 `MediaProjection` → `MediaCodec.createInputSurface()` **zero-copy 하드웨어 인코딩**(최대 60fps) · 메인폰은 `TextureView` + 하드웨어 디코더로 렌더 · 새 뷰어 접속 시 **SPS/PPS 즉시 전송 + IDR 키프레임 요청**으로 첫 화면 지연 없음 · 회전/해상도 변경 시 인코더·디코더 자동 재초기화 |
+| 스트리밍 설정 (0.2.0) | **자동(H.264 우선) / H.264 전용 / 호환 JPEG** · 목표 FPS(15~60, 기본 60) · 해상도(가로 px, 기본 720) · 비트레이트(기본 6000kbps). H.264 불가·실패 시 JPEG 로 자동 폴백 |
+| 투명도·모서리 | H.264(TextureView)에서도 창 `LayoutParams.alpha` 와 둥근 모서리(`clipToOutline`)가 그대로 유지 |
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
@@ -27,7 +30,7 @@
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.1.5.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.1.5.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.2.0.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.0.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -36,8 +39,10 @@
 
 1. APK 설치 → **공기계 (송신)** 탭
 2. **[접근성 서비스 켜기 (1회)]** → 설정 → 접근성 → 설치된 앱 → **피클 미러 화면 송신** 켜기
-3. **[송신 시작]** → 내장 WebSocket 서버가 열립니다(기본 포트 `8765`)
-4. 화면에 표시되는 주소(예: `ws://100.64.0.5:8765`)를 메인폰에 입력
+3. **[화면 캡처 허용 (H.264 고속 스트리밍)]** → '지금 시작' (H.264 60fps 에 필요, 1회). 허용하지 않으면 JPEG(최대 24fps)로 자동 동작
+4. 스트리밍 모드/목표 FPS/해상도/비트레이트를 고릅니다 (기본: 자동 · 60fps · 720px · 6000kbps)
+5. **[송신 시작]** → 내장 WebSocket 서버가 열립니다(기본 포트 `8765`)
+6. 화면에 표시되는 주소(예: `ws://100.64.0.5:8765`)를 메인폰에 입력
    - 두 폰이 같은 Wi-Fi면 `192.168.x.x`, Tailscale이면 `100.x.x.x`
    - 서버는 `0.0.0.0` 에 열리므로 Tailscale/Wi-Fi 어느 쪽으로도 접속됩니다
 
@@ -69,9 +74,17 @@ curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clien
 
 ## 프로토콜 (직접 브리지를 만들 때)
 
-**공기계 → 메인폰**
-- 바이너리 프레임 = JPEG 한 장
-- 텍스트: `{"type":"hello","name":"서브폰","w":1080,"h":2400,"fps":8,"source":"접근성"}` — `w`/`h` 는 **상태바·내비바까지 포함한 전체 물리 화면** 크기(0.1.5)
+**공기계 → 메인폰 (0.2.0 바이너리 프레임)**
+
+첫 1바이트가 타입입니다.
+
+| 타입 | 형식 | 내용 |
+|---|---|---|
+| `0x01` | `01` + JPEG | 호환 JPEG 프레임 (v0.1.5 이전 송신기는 헤더 없이 raw JPEG — 새 뷰어는 `FF D8` 로 알아본다) |
+| `0x02` | `02` + SPS/PPS | H.264 설정 (Annex-B, 4바이트 start code) — 새 뷰어 접속 시 즉시 전송 |
+| `0x03` | `03` + flags(1) + pts(8, BE) + AU | H.264 접근 단위(IDR/P). flags bit0 = IDR |
+
+- 텍스트: `{"type":"hello","name":"서브폰","w":1080,"h":2400,"fps":60,"source":"MediaProjection(H.264)","stream":"h264","sw":720,"sh":1560,"bitrate":6000}` — `w`/`h` 는 **상태바·내비바까지 포함한 전체 물리 화면** 크기(0.1.5), `sw`/`sh` 는 스트리밍 해상도
 - 텍스트: `{"type":"status","message":"..."}`, `{"type":"pong"}`
 
 **메인폰 → 공기계** (좌표는 모두 화면 기준 정규화 0..1)
@@ -82,7 +95,8 @@ curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clien
 {"type":"text","text":"안녕하세요"}
 {"type":"wake"}                        // 공기계 화면 켜기 + 잠금 해제 시도
 {"type":"sleep"}                       // 화면 유지 락 해제 (다시 슬립 가능)
-{"type":"config","fps":12,"quality":70,"maxWidth":720}
+{"type":"config","fps":12,"quality":70,"maxWidth":720}            // JPEG 경로
+{"type":"config","streamFps":60,"streamWidth":720,"streamBitrate":6000}  // H.264 경로
 ```
 
 **모드 B (MCP)** 도구 호출
@@ -98,11 +112,21 @@ curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clien
 ## 빌드
 
 GitHub Actions(`.github/workflows/build-apk.yml`)가 push 시 Debug/Release APK 를 만들고 아티팩트로 올립니다.
-로컬 빌드는 JDK 17 + Android SDK 34 로 `gradle assembleRelease`.
+로컬 빌드는 JDK 17 + Android SDK 34:
 
-## 알려진 제약 (MVP)
+```bash
+./gradlew testDebugUnitTest assembleDebug     # 단위 테스트 + debug APK
+./gradlew assembleRelease                     # release APK (debug 키 서명)
+```
 
-- 접근성 캡처는 시스템이 요청 간격을 제한하므로 **5~15fps** 수준입니다(기기·화면에 따라 다름). MediaProjection 을 허용하면 그 제한 없이 부드럽게 나가고, 접근성은 터치·키 제어용으로 쓰입니다.
+단위 테스트(`app/src/test`)는 Android 없이 도는 순수 Kotlin 검증입니다 — 바이너리 프레이밍/예전 JPEG 호환,
+Annex-B SPS·PPS 분리와 SPS 해석(ffmpeg 로 만든 실제 SPS 벡터), fitCenter·레터박스 좌표 계산, 해상도 스케일 규칙.
+
+## 알려진 제약
+
+- **60fps 는 두 폰 모두 0.2.0 이상이고 공기계에서 화면 캡처를 허용했을 때** 나옵니다. 실제 fps 는 기기 성능·화면 변화량·네트워크(Tailscale)에 따라 달라집니다.
+- H.264 를 쓰려면 공기계에서 **화면 캡처 허용(MediaProjection)** 이 필요합니다. 거부하거나 인코더가 실패하면 자동으로 JPEG 로 폴백하며, 이때 최대 24fps 입니다.
+- 접근성 캡처는 시스템이 요청 간격을 제한하므로 **5~15fps** 수준입니다(기기·화면에 따라 다름). 접근성은 터치·키 제어에도 필요합니다.
 - 접근성 서비스가 꺼져 있으면 화면(MediaProjection 예비 캡처)은 보이지만 **터치 제어는 되지 않습니다**. 탭·스와이프·뒤로/홈은 접근성 서비스가 필요합니다.
 - 텍스트 보내기는 공기계에서 **입력창에 포커스가 있을 때** 동작합니다(포커스가 없으면 클립보드 복사).
 - 암호화되지 않은 `ws://`·`http://` 통신입니다. 같은 기기/사설망(Tailscale·Wi-Fi)에서만 쓰세요.

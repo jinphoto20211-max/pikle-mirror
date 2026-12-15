@@ -1,7 +1,9 @@
 package com.naeun.picklemirror.sender
 
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import com.naeun.picklemirror.proto.WireProtocol
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -14,10 +16,14 @@ import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * 외부 라이브러리 없이 구현한 최소 WebSocket 서버.
+ * 외부 라이브러리 없이 구현한 최소 WebSocket 서버 (포트 8765).
  *
- * - 접속하면 서버 → 클라이언트로 JPEG 프레임(바이너리)을 보낸다.
- * - 클라이언트 → 서버 텍스트(JSON) 명령을 그대로 onText 로 넘긴다.
+ * 0.2.0 부터 바이너리 프레임은 [WireProtocol] 규격을 쓴다:
+ *  - `0x01` + JPEG (예전 v0.1.5 뷰어는 헤더 없는 raw JPEG 만 알아본다 → 새 뷰어는 둘 다 처리)
+ *  - `0x02` + SPS/PPS (H.264 설정)
+ *  - `0x03` + flags + pts + 접근 단위 (H.264 IDR/P)
+ *
+ * - 클라이언트 → 서버 텍스트(JSON) 명령은 그대로 onText 로 넘긴다.
  * - 핑/퐁과 닫기 프레임만 처리하면 되므로 프래그먼트·확장은 다루지 않는다.
  *
  * WebSocket 업그레이드가 아닌 일반 HTTP 요청도 받는다 (외부 에이전트가 curl 로 부르는 용도):
@@ -28,7 +34,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class MirrorWsServer(
     private val port: Int,
     private val onCountChanged: (Int) -> Unit,
-    private val onConnected: () -> Unit,
+    private val onConnected: (Client) -> Unit,
     private val onText: (String) -> Unit,
     private val onWake: (String) -> Unit = {}
 ) {
@@ -36,13 +42,51 @@ class MirrorWsServer(
     companion object {
         private const val TAG = "PickleMirrorWs"
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+        /** 접속 1명이 이 시간 이상 막히면 키프레임 전까지 일반 프레임을 건너뛴다 */
+        private const val SLOW_CLIENT_MS = 150L
+        private const val SLOW_CLIENT_SKIP_MS = 1200L
     }
 
-    private inner class Client(val socket: Socket, private val out: OutputStream) {
+    /**
+     * 연결된 뷰어 1명. 새 뷰어가 붙으면 SPS/PPS 를 그 클라이언트에게만 먼저 보내야 해서
+     * 접속 콜백([onConnected])으로 이 핸들을 넘긴다.
+     */
+    class Client internal constructor(val id: Long, private val socket: Socket, private val out: OutputStream) {
         private val lock = Any()
 
-        @Synchronized
-        fun send(opcode: Int, payload: ByteArray) {
+        @Volatile
+        private var skipUntil = 0L
+
+        @Volatile
+        var sentFrames: Long = 0
+            private set
+
+        val isOpen: Boolean
+            get() = socket.isConnected && !socket.isClosed
+
+        /** WebSocket 바이너리(opcode 0x2) 한 덩어리. 실패하면 false(호출한 쪽이 정리). */
+        fun sendBinary(payload: ByteArray, keyFrame: Boolean = true): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            // 느린 클라이언트: 일반 프레임은 버리고 키프레임에서 다시 맞춘다 (인코더가 멈추지 않게)
+            if (!keyFrame && now < skipUntil) return true
+            val started = SystemClock.elapsedRealtime()
+            val ok = sendRaw(0x2, payload)
+            if (ok) {
+                sentFrames += 1
+                if (SystemClock.elapsedRealtime() - started > SLOW_CLIENT_MS) {
+                    skipUntil = SystemClock.elapsedRealtime() + SLOW_CLIENT_SKIP_MS
+                }
+            }
+            return ok
+        }
+
+        fun sendText(text: String): Boolean = sendRaw(0x1, text.toByteArray(Charsets.UTF_8))
+
+        /** ping 에 대한 pong (opcode 0xA). */
+        fun sendPong(payload: ByteArray): Boolean = sendRaw(0xA, payload)
+
+        private fun sendRaw(opcode: Int, payload: ByteArray): Boolean {
             try {
                 val header: ByteArray
                 val len = payload.size
@@ -72,12 +116,12 @@ class MirrorWsServer(
                     out.write(payload)
                     out.flush()
                 }
+                return true
             } catch (e: Exception) {
                 close()
+                return false
             }
         }
-
-        fun sendText(text: String) = send(0x1, text.toByteArray(Charsets.UTF_8))
 
         fun close() {
             try {
@@ -94,6 +138,8 @@ class MirrorWsServer(
 
     @Volatile
     private var lastReportedCount = -1
+
+    private var nextClientId = 1L
 
     /** 클라이언트 수가 '바뀔 때만' 콜백한다 (프레임마다 알림을 갱신하지 않도록). */
     private fun reportCount() {
@@ -158,14 +204,31 @@ class MirrorWsServer(
         reportCount()
     }
 
+    /** 예전 이름 유지 — JPEG 를 프레이밍해서 보낸다. */
     fun broadcastJpeg(jpeg: ByteArray) {
         if (clients.isEmpty()) return
+        broadcastBinary(WireProtocol.jpegFrame(jpeg), keyFrame = true)
+    }
+
+    /** H.264 접근 단위 1개를 모든 뷰어에 보낸다. [keyFrame] 이면 느린 클라이언트도 받는다. */
+    fun broadcastAccessUnit(au: ByteArray, keyFrame: Boolean, ptsUs: Long) {
+        if (clients.isEmpty()) return
+        broadcastBinary(WireProtocol.accessUnitFrame(au, keyFrame, ptsUs), keyFrame)
+    }
+
+    /** SPS/PPS 를 모든 뷰어에 보낸다 (새로 붙은 클라이언트용). */
+    fun broadcastConfig(config: ByteArray) {
+        if (clients.isEmpty()) return
+        broadcastBinary(WireProtocol.configFrame(config), keyFrame = true)
+    }
+
+    private fun broadcastBinary(bytes: ByteArray, keyFrame: Boolean) {
         for (c in clients) {
-            if (!c.socket.isConnected || c.socket.isClosed) {
+            if (!c.isOpen) {
                 clients.remove(c)
                 continue
             }
-            c.send(0x2, jpeg)
+            c.sendBinary(bytes, keyFrame)
         }
         reportCount()
     }
@@ -212,18 +275,18 @@ class MirrorWsServer(
             output.write(response.toByteArray(Charsets.UTF_8))
             output.flush()
 
-            val c = Client(socket, output)
+            val c = Client(nextClientId++, socket, output)
             client = c
             clients.add(c)
             reportCount()
-            onConnected()
+            onConnected(c)
 
             loop@ while (running) {
                 val frame = readFrame(input) ?: break@loop
                 when (frame.opcode) {
                     0x1 -> onText(String(frame.payload, Charsets.UTF_8))
-                    0x9 -> c.send(0xA, frame.payload)   // ping -> pong
-                    0x8 -> break@loop                    // close
+                    0x9 -> c.sendPong(frame.payload)
+                    0x8 -> break@loop                                      // close
                 }
             }
         } catch (e: Exception) {

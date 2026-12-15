@@ -11,8 +11,8 @@ android {
         applicationId "com.naeun.picklemirror"
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName "0.1.5"
+        versionCode 7
+        versionName "0.2.0"
     }
 
     buildTypes {
@@ -31,6 +31,12 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    testOptions {
+        unitTests {
+            // 순수 Kotlin 테스트만 쓰지만, android.util.Log 등이 섞여도 JVM 에서 돌도록 기본값을 돌려준다.
+            returnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -39,4 +45,6 @@ dependencies {
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    testImplementation 'junit:junit:4.13.2'
 }

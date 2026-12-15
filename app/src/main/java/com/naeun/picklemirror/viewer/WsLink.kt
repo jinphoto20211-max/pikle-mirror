@@ -1,11 +1,15 @@
 package com.naeun.picklemirror.viewer
 
 import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import com.naeun.picklemirror.Images
 import com.naeun.picklemirror.Prefs
+import com.naeun.picklemirror.proto.Avc
+import com.naeun.picklemirror.proto.WireProtocol
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -17,8 +21,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 모드 A: 공기계(또는 미니PC 브리지)의 WebSocket 으로 JPEG 프레임을 받고,
+ * 모드 A: 공기계(또는 미니PC 브리지)의 WebSocket 으로 화면을 받고,
  * tap / swipe / key / text JSON 을 즉시 보낸다.
+ *
+ * 0.2.0: 바이노리 프레임은 [WireProtocol] 로 구분한다.
+ *  - `0x01`/raw JPEG  → [Images.decodeJpeg] 로 Bitmap (ImageView)
+ *  - `0x02` SPS/PPS    → [H264Decoder] 를 TextureView Surface 에 연결
+ *  - `0x03` H.264 AU   → 디코더에 바로 투입
  *
  * 주소는 두 개(🏠 집 / 🌍 외부)를 저장해 두고 프로필에 따라 고른다.
  * - home: 집 주소만
@@ -47,6 +56,23 @@ class WsLink(private val prefs: Prefs) : Link {
     private var onFrameCb: ((Bitmap, Int, Int) -> Unit)? = null
     private var onStatusCb: ((String) -> Unit)? = null
 
+    // ---- 0.2.0 H.264 수신 상태 ---------------------------------------------
+
+    private var sink: VideoSink? = null
+    private var surfaceTexture: SurfaceTexture? = null
+    private var surface: Surface? = null
+    private var decoder: H264Decoder? = null
+
+    /** 마지막으로 받은 SPS/PPS (Annex-B) */
+    @Volatile
+    private var videoConfig: ByteArray? = null
+
+    @Volatile
+    private var videoWidth = 0
+
+    @Volatile
+    private var videoHeight = 0
+
     @Volatile
     private var targetWidth = 540
 
@@ -60,6 +86,17 @@ class WsLink(private val prefs: Prefs) : Link {
 
     override fun setTargetWidth(px: Int) {
         if (px > 0) targetWidth = px
+    }
+
+    override fun setVideoSink(sink: VideoSink?) {
+        this.sink = sink
+    }
+
+    override fun setVideoSurface(texture: SurfaceTexture?) {
+        surfaceTexture = texture
+        releaseDecoder()
+        releaseSurface()
+        if (texture != null && videoConfig != null) ensureDecoder()
     }
 
     override fun connect(onFrame: (Bitmap, Int, Int) -> Unit, onStatus: (String) -> Unit) {
@@ -127,19 +164,7 @@ class WsLink(private val prefs: Prefs) : Link {
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 if (gen != generation) return
-                if (decoding.get()) return
-                decoding.set(true)
-                try {
-                    val bitmap = Images.decodeJpeg(bytes.toByteArray(), targetWidth)
-                    if (bitmap != null) {
-                        val cb = onFrameCb
-                        handler.post { cb?.invoke(bitmap, bitmap.width, bitmap.height) }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "frame decode failed", e)
-                } finally {
-                    decoding.set(false)
-                }
+                handleBinary(bytes.toByteArray())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -188,6 +213,109 @@ class WsLink(private val prefs: Prefs) : Link {
         attemptTimer = null
     }
 
+    // ------------------------------------------------------------ 바이너리 프레임
+
+    private fun handleBinary(raw: ByteArray) {
+        when (val parsed = WireProtocol.parse(raw)) {
+            is WireProtocol.Parsed.Jpeg -> handleJpeg(parsed.data)
+            is WireProtocol.Parsed.Config -> handleVideoConfig(parsed.data)
+            is WireProtocol.Parsed.AccessUnit ->
+                decoder?.feed(parsed.data, parsed.keyFrame, parsed.ptsUs)
+            null -> Unit
+        }
+    }
+
+    private fun handleJpeg(data: ByteArray) {
+        if (decoding.get()) return
+        decoding.set(true)
+        try {
+            val bitmap = Images.decodeJpeg(data, targetWidth) ?: return
+            // H.264 로 가다가 다시 JPEG 로 돌아온 경우(송신 폴백) → 디코더를 닫는다.
+            if (decoder != null) {
+                releaseDecoder()
+            }
+            sink?.onJpegMode()
+            val cb = onFrameCb
+            handler.post { cb?.invoke(bitmap, bitmap.width, bitmap.height) }
+        } catch (e: Exception) {
+            Log.w(TAG, "frame decode failed", e)
+        } finally {
+            decoding.set(false)
+        }
+    }
+
+    private fun handleVideoConfig(config: ByteArray) {
+        val changed = videoConfig?.let { !it.contentEquals(config) } ?: true
+        videoConfig = config
+        val size = Avc.sizeFromConfig(config)
+        if (size != null) {
+            videoWidth = size.first
+            videoHeight = size.second
+        }
+        sink?.onVideoConfig(videoWidth, videoHeight)
+        if (changed) releaseDecoder()
+        ensureDecoder()
+    }
+
+    /** TextureView Surface 와 SPS/PPS 가 모두 준비되면 디코더를 연다. */
+    private fun ensureDecoder() {
+        if (decoder != null) return
+        val texture = surfaceTexture ?: return
+        val config = videoConfig ?: return
+        val s = surface ?: Surface(texture).also { surface = it }
+        val d = H264Decoder(
+            surface = s,
+            config = config,
+            width = videoWidth,
+            height = videoHeight,
+            listener = object : H264Decoder.Listener {
+                override fun onSizeChanged(width: Int, height: Int) {
+                    videoWidth = width
+                    videoHeight = height
+                    sink?.onVideoSize(width, height)
+                }
+
+                override fun onFrame() {
+                    sink?.onVideoFrame()
+                }
+
+                override fun onError(message: String) {
+                    onStatusCb?.invoke(message)
+                }
+            }
+        )
+        if (d.start()) {
+            decoder = d
+            onStatusCb?.invoke(
+                if (videoWidth > 0) "H.264 화면 · ${videoWidth}x${videoHeight}" else "H.264 화면"
+            )
+        } else {
+            d.release()
+        }
+    }
+
+    private fun releaseDecoder() {
+        val d = decoder
+        decoder = null
+        try {
+            d?.release()
+        } catch (e: Exception) {
+            // 무시
+        }
+    }
+
+    private fun releaseSurface() {
+        val s = surface
+        surface = null
+        try {
+            s?.release()
+        } catch (e: Exception) {
+            // 무시
+        }
+    }
+
+    // ------------------------------------------------------------ 텍스트 메시지
+
     private fun handleText(text: String) {
         val obj = try {
             JSONObject(text)
@@ -199,7 +327,9 @@ class WsLink(private val prefs: Prefs) : Link {
                 val name = obj.optString("name")
                 val w = obj.optInt("w")
                 val h = obj.optInt("h")
-                onStatusCb?.invoke("연결됨 · $name ${w}x$h")
+                val stream = obj.optString("stream")
+                val suffix = if (stream == "h264") " · H.264" else ""
+                onStatusCb?.invoke("연결됨 · $name ${w}x$h$suffix")
             }
             "status" -> onStatusCb?.invoke(obj.optString("message"))
             "error" -> onStatusCb?.invoke("오류 · ${obj.optString("message")}")
@@ -238,6 +368,8 @@ class WsLink(private val prefs: Prefs) : Link {
         stopped = true
         generation += 1
         cancelAttemptTimer()
+        releaseDecoder()
+        releaseSurface()
         try {
             socket?.close(1000, "bye")
         } catch (e: Exception) {

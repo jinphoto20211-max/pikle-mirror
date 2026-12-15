@@ -82,6 +82,14 @@ class ProjectionCapture(private val context: Context) {
             Log.e(TAG, "getMediaProjection failed", e)
             null
         } ?: return false
+        return startWith(mp)
+    }
+
+    /** 0.2.0: 서비스가 이미 얻어 둔 MediaProjection 을 그대로 쓴다 (H.264 폴백 경로). */
+    fun start(existing: MediaProjection): Boolean = startWith(existing)
+
+    private fun startWith(mp: MediaProjection): Boolean {
+        if (projection != null) return true
 
         // 0.1.5: 앱 영역(displayMetrics)이 아니라 상태바·내비바까지 포함한 전체 화면 크기.
         val (w, h) = RealScreen.size(context)

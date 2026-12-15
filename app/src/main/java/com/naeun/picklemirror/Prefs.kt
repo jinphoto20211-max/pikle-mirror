@@ -23,6 +23,16 @@ class Prefs(context: Context) {
         const val MIN_ALPHA = 30
         const val MAX_ALPHA = 100
 
+        /** 0.2.0 스트리밍 모드 */
+        const val STREAM_AUTO = "auto"     // 자동: H.264 먼저, 실패하면 JPEG
+        const val STREAM_H264 = "h264"     // H.264 전용 (실패 시에도 JPEG 로 폴백)
+        const val STREAM_JPEG = "jpeg"     // 호환 JPEG (예전 방식)
+
+        /** 0.2.0 H.264 기본값 — 미니창(150~320dp)에서 60fps 를 내기 좋은 조합 */
+        const val DEFAULT_STREAM_FPS = 60
+        const val DEFAULT_STREAM_MAX_WIDTH = 720
+        const val DEFAULT_STREAM_BITRATE_KBPS = 6000
+
         /** 0.1.4 기본값 — 미니창(150~300dp)에 충분하고 디코딩·전송이 가볍다 */
         const val DEFAULT_MAX_WIDTH = 480
         const val DEFAULT_QUALITY = 50
@@ -125,4 +135,34 @@ class Prefs(context: Context) {
     var port: Int
         get() = sp.getInt("port", 8765)
         set(v) = sp.edit().putInt("port", v.coerceIn(1024, 65535)).apply()
+
+    // ------------------------------------------------------------ 0.2.0 스트리밍
+
+    /** 스트리밍 모드: [STREAM_AUTO] / [STREAM_H264] / [STREAM_JPEG] */
+    var streamMode: String
+        get() = sp.getString("stream_mode", STREAM_AUTO) ?: STREAM_AUTO
+        set(v) = sp.edit().putString(
+            "stream_mode",
+            if (v == STREAM_JPEG || v == STREAM_H264) v else STREAM_AUTO
+        ).apply()
+
+    /** H.264 로 보낼 의향이 있는지 (호환 JPEG 모드가 아니면 시도한다). */
+    val wantsH264: Boolean
+        get() = streamMode != STREAM_JPEG
+
+    /** H.264 목표 FPS (15~60, 기본 60) */
+    var streamFps: Int
+        get() = sp.getInt("stream_fps", DEFAULT_STREAM_FPS).coerceIn(15, 60)
+        set(v) = sp.edit().putInt("stream_fps", v.coerceIn(15, 60)).apply()
+
+    /** H.264 스트리밍 해상도(가로 px). 세로는 화면 비율대로. */
+    var streamMaxWidth: Int
+        get() = sp.getInt("stream_max_width", DEFAULT_STREAM_MAX_WIDTH).coerceIn(360, 1440)
+        set(v) = sp.edit().putInt("stream_max_width", v.coerceIn(360, 1440)).apply()
+
+    /** H.264 비트레이트(kbps) */
+    var streamBitrateKbps: Int
+        get() = sp.getInt("stream_bitrate_kbps", DEFAULT_STREAM_BITRATE_KBPS)
+            .coerceIn(500, 20_000)
+        set(v) = sp.edit().putInt("stream_bitrate_kbps", v.coerceIn(500, 20_000)).apply()
 }
