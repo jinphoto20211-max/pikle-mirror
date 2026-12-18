@@ -24,7 +24,14 @@ object Notifs {
         nm.createNotificationChannel(ch)
     }
 
-    fun build(ctx: Context, channel: String, title: String, text: String, ongoing: Boolean): Notification {
+    fun build(
+        ctx: Context,
+        channel: String,
+        title: String,
+        text: String,
+        ongoing: Boolean,
+        actions: List<Notification.Action> = emptyList()
+    ): Notification {
         ensureChannel(ctx, channel, title)
         val open = PendingIntent.getActivity(
             ctx,
@@ -43,8 +50,38 @@ object Notifs {
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentIntent(open)
             .setOngoing(ongoing)
+        for (action in actions) builder.addAction(action)
         return builder.build()
     }
+
+    /**
+     * v0.2.3: 알림창에서 서비스에 종료 액션(ACTION_STOP 등)을 바로 보내는 버튼.
+     * 사용자가 알림을 직접 탭한 것이라 백그라운드 서비스 시작 제한을 받지 않는다.
+     */
+    fun stopServiceAction(
+        ctx: Context,
+        spec: Controls.NotifActionSpec,
+        serviceClass: Class<*>
+    ): Notification.Action {
+        val pending = PendingIntent.getService(
+            ctx,
+            spec.requestCode,
+            Intent(ctx, serviceClass).setAction(spec.action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Action.Builder(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            spec.title,
+            pending
+        ).build()
+    }
+
+    /** 명세 목록을 실제 알림 액션으로 바꾼다. */
+    fun stopServiceActions(
+        ctx: Context,
+        specs: List<Controls.NotifActionSpec>,
+        serviceClass: Class<*>
+    ): List<Notification.Action> = specs.map { stopServiceAction(ctx, it, serviceClass) }
 }
 
 object Net {

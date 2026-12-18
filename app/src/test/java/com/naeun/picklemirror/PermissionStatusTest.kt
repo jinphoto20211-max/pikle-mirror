@@ -78,4 +78,26 @@ class PermissionStatusTest {
         assertEquals("4/4 허용", PermissionStatus.summary(all))
         assertTrue(PermissionStatus.allGranted(all))
     }
+
+    @Test
+    fun v023ChecklistCollapsesOnlyWhenAllGranted() {
+        val all = PermissionStatus.checklist(true, true, true, true)
+        val missing = PermissionStatus.checklist(true, false, true, true)
+        // 모두 허용 → 기본 접힘, 사용자가 펼치면 펼침
+        assertFalse(PermissionStatus.isExpanded(PermissionStatus.allGranted(all), false))
+        assertTrue(PermissionStatus.isExpanded(PermissionStatus.allGranted(all), true))
+        // 하나라도 빠지면 사용자가 접어도 항상 펼침
+        assertTrue(PermissionStatus.isExpanded(PermissionStatus.allGranted(missing), false))
+        assertTrue(PermissionStatus.isExpanded(PermissionStatus.allGranted(missing), true))
+    }
+
+    @Test
+    fun v023HeaderTextForCollapsedAndExpanded() {
+        val all = PermissionStatus.checklist(true, true, true, true)
+        val missing = PermissionStatus.checklist(true, false, true, true)
+        assertEquals("✓ 권한 4/4 준비 완료 · 펼치기", PermissionStatus.headerText(all, false))
+        assertEquals("✓ 권한 4/4 준비 완료 · 접기", PermissionStatus.headerText(all, true))
+        assertEquals("3/4 허용 · 접기", PermissionStatus.headerText(missing, true))
+        assertEquals("3/4 허용 · 펼치기", PermissionStatus.headerText(missing, false))
+    }
 }

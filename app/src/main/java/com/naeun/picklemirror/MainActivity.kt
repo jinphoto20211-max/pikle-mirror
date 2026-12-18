@@ -81,6 +81,25 @@ class MainActivity : AppCompatActivity() {
     // ---- v0.2.2 다중 기기 프로필 ----
     private lateinit var profileChips: LinearLayout
 
+    // ---- v0.2.3 빠른 상태 · 원터치 종료 · 접이식 섹션 ----
+    private lateinit var textQuickStatus: TextView
+    private lateinit var btnQuickViewer: TextView
+    private lateinit var btnQuickSender: TextView
+    private lateinit var checklistHeader: View
+    private lateinit var checklistBody: View
+    private lateinit var btnToggleViewerAdvanced: TextView
+    private lateinit var viewerAdvanced: View
+    private lateinit var btnToggleSenderAdvanced: TextView
+    private lateinit var senderAdvanced: View
+    private lateinit var btnToggleHelp: TextView
+    private lateinit var helpBody: View
+    private lateinit var btnSenderRotate: TextView
+
+    /** 체크리스트 강제 펼침 여부(모두 허용일 때만 의미 있음) */
+    private var checklistUserExpanded = false
+    /** 직전 틱의 "모두 허용" 상태 — 미허용→허용으로 바뀔 때 자동 접기/펼치기 판단에 쓴다 */
+    private var lastAllGranted: Boolean? = null
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val projectionLauncher = registerForActivityResult(
@@ -161,10 +180,51 @@ class MainActivity : AppCompatActivity() {
         btnFixProjection = findViewById(R.id.btnFixProjection)
         profileChips = findViewById(R.id.profileChips)
 
+        // v0.2.3: 첫 화면 빠른 상태 · 원터치 켜기/끄기 · 접이식 섹션
+        textQuickStatus = findViewById(R.id.textQuickStatus)
+        btnQuickViewer = findViewById(R.id.btnQuickViewer)
+        btnQuickSender = findViewById(R.id.btnQuickSender)
+        checklistHeader = findViewById(R.id.checklistHeader)
+        checklistBody = findViewById(R.id.checklistBody)
+        btnToggleViewerAdvanced = findViewById(R.id.btnToggleViewerAdvanced)
+        viewerAdvanced = findViewById(R.id.viewerAdvanced)
+        btnToggleSenderAdvanced = findViewById(R.id.btnToggleSenderAdvanced)
+        senderAdvanced = findViewById(R.id.senderAdvanced)
+        btnToggleHelp = findViewById(R.id.btnToggleHelp)
+        helpBody = findViewById(R.id.helpBody)
+        btnSenderRotate = findViewById(R.id.btnSenderRotate)
+
         findViewById<TextView>(R.id.textHelp).text = helpText()
 
         tabViewer.setOnClickListener { selectTab(viewer = true) }
         tabSender.setOnClickListener { selectTab(viewer = false) }
+
+        // v0.2.3: 빠른 토글 — 떠 있으면 빨간 끄기/중지, 아니면 바로 켜기
+        btnQuickViewer.setOnClickListener {
+            if (OverlayService.isRunning) stopViewer() else startViewer()
+        }
+        btnQuickSender.setOnClickListener {
+            if (SenderService.isRunning) stopSender() else startSender()
+        }
+        checklistHeader.setOnClickListener { toggleChecklist() }
+        btnToggleViewerAdvanced.setOnClickListener {
+            toggleSection(
+                viewerAdvanced,
+                btnToggleViewerAdvanced,
+                "고급 설정 (주소 입력 · 연결 방식 · 투명도)"
+            )
+        }
+        btnToggleSenderAdvanced.setOnClickListener {
+            toggleSection(
+                senderAdvanced,
+                btnToggleSenderAdvanced,
+                "고급 설정 (스트리밍 모드 · FPS · 해상도 · 포트)"
+            )
+        }
+        btnToggleHelp.setOnClickListener {
+            toggleSection(helpBody, btnToggleHelp, "사용법 보기")
+        }
+        btnSenderRotate.setOnClickListener { cycleSenderRotation() }
 
         findViewById<Button>(R.id.btnOverlayPermission).setOnClickListener { requestOverlayPermission() }
         findViewById<Button>(R.id.btnStartViewer).setOnClickListener { startViewer() }
@@ -221,6 +281,11 @@ class MainActivity : AppCompatActivity() {
         syncAlpha()
         refreshChecklist()
         renderProfileChips()
+        renderSenderRotation()
+        // 시스템 설정 변경이 허용됐으면 고정해 둔 회전을 다시 적용한다
+        if (prefs.senderRotation != SenderRotation.AUTO && canWriteSystemSettings()) {
+            applySenderRotation(quiet = true)
+        }
         handler.post(statusTicker)
     }
 
@@ -237,6 +302,26 @@ class MainActivity : AppCompatActivity() {
         panelSender.visibility = if (viewer) View.GONE else View.VISIBLE
         tabViewer.alpha = if (viewer) 1f else 0.55f
         tabSender.alpha = if (viewer) 0.55f else 1f
+    }
+
+    // ------------------------------------------------------------ v0.2.3 접이식 섹션 · 체크리스트 접기
+
+    /** 접이식 섹션 본문을 열고 닫으며 버튼 화살표(▾/▴)를 바꾼다. */
+    private fun toggleSection(body: View, button: TextView, base: String) {
+        val show = body.visibility != View.VISIBLE
+        body.visibility = if (show) View.VISIBLE else View.GONE
+        button.text = base + if (show) " ▴" else " ▾"
+    }
+
+    /** 권한 체크리스트 헤더 탭: 모두 허용일 때만 펼치기/접기 토글. */
+    private fun toggleChecklist() {
+        val all = lastAllGranted ?: false
+        if (!all) {
+            toast("남은 권한을 모두 허용하면 한 줄로 접힙니다")
+            return
+        }
+        checklistUserExpanded = !checklistUserExpanded
+        refreshChecklist()
     }
 
     private fun loadPrefs() {
@@ -390,12 +475,17 @@ class MainActivity : AppCompatActivity() {
             batteryUnrestricted = batteryFree,
             projectionConsent = projectionConsent
         )
-        textChecklistSummary.text = PermissionStatus.summary(items)
+        // v0.2.3: 4개 모두 허용이면 한 줄 요약으로 자동 접기, 미허용 항목이 있으면 항상 펼침
+        val all = PermissionStatus.allGranted(items)
+        if (lastAllGranted != all) {
+            lastAllGranted = all
+            checklistUserExpanded = false
+        }
+        val expanded = PermissionStatus.isExpanded(all, checklistUserExpanded)
+        checklistBody.visibility = if (expanded) View.VISIBLE else View.GONE
+        textChecklistSummary.text = PermissionStatus.headerText(items, expanded)
         textChecklistSummary.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (PermissionStatus.allGranted(items)) R.color.ok else R.color.accent
-            )
+            ContextCompat.getColor(this, if (all) R.color.ok else R.color.accent)
         )
         for (item in items) {
             when (item.key) {
@@ -500,25 +590,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatus() {
-        // 뷰어
+        // 뷰어 · 송신기 공통 상태
         val overlayAllowed = Settings.canDrawOverlays(this)
         val viewerRunning = OverlayService.isRunning
-        textViewerStatus.text = buildString {
-            append(if (overlayAllowed) "'다른 앱 위에 표시' 권한: 허용 ✓" else "'다른 앱 위에 표시' 권한: 필요 (표시 권한 버튼)")
-            append(" · 미니창: ")
-            append(if (viewerRunning) "떠 있음" else "닫힘")
-            append(" · 투명도 ").append(prefs.overlayAlpha).append("%")
-            if (prefs.viewerMode == Prefs.MODE_WS) {
-                append(" · 프로필: ")
-                append(
-                    when (prefs.wsProfile) {
-                        Prefs.PROFILE_EXT -> "🌍 외부"
-                        Prefs.PROFILE_AUTO -> "🔄 자동"
-                        else -> "🏠 집"
-                    }
-                )
-            }
-            if (viewerRunning) append(" · ").append(OverlayService.lastStatus)
+        val senderRunning = SenderService.isRunning
+
+        // v0.2.3: 첫 화면 빠른 상태 · 빨간 끄기/중지 버튼
+        applyQuickButton(btnQuickViewer, Controls.viewerToggle(viewerRunning))
+        applyQuickButton(btnQuickSender, Controls.senderToggle(senderRunning))
+        textQuickStatus.text = Controls.quickStatus(
+            viewerRunning = viewerRunning,
+            senderRunning = senderRunning,
+            profile = prefs.wsProfile,
+            alphaPercent = prefs.overlayAlpha
+        )
+
+        textViewerStatus.text = when {
+            !overlayAllowed -> "'다른 앱 위에 표시' 권한이 필요해요 — [표시 권한]을 누르세요"
+            viewerRunning -> "미니창 떠 있음 · ${OverlayService.lastStatus}"
+            else -> "미니창 닫힘 · [▶ 미니창 띄우기]를 누르면 바로 표시"
         }
 
         // 송신기
@@ -528,7 +618,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             "접근성 서비스: 꺼짐 — 아래 버튼으로 켜 주세요"
         }
-        val senderRunning = SenderService.isRunning
         textSenderStatus.text = buildString {
             append("상태: ")
             append(if (senderRunning) "송신 중" else SenderService.lastStatus)
@@ -548,6 +637,71 @@ class MainActivity : AppCompatActivity() {
 
         // 권한 체크리스트도 같이 갱신 (설정 화면에서 돌아오면 바로 반영)
         refreshChecklist()
+    }
+
+    /** v0.2.3: 공기계 화면 회전 버튼 문구 갱신 */
+    private fun renderSenderRotation() {
+        btnSenderRotate.text = SenderRotation.buttonText(prefs.senderRotation)
+    }
+
+    private fun canWriteSystemSettings(): Boolean = try {
+        Settings.System.canWrite(this)
+    } catch (e: Exception) {
+        false
+    }
+
+    /** v0.2.3: 공기계 화면 회전 토글 — 자동 → 가로 고정 → 세로 고정 */
+    private fun cycleSenderRotation() {
+        val next = SenderRotation.next(prefs.senderRotation)
+        prefs.senderRotation = next
+        renderSenderRotation()
+        if (SenderRotation.normalize(next) != SenderRotation.AUTO && !canWriteSystemSettings()) {
+            toast("'시스템 설정 변경 허용'을 켜면 공기계 화면을 가로/세로로 고정할 수 있어요")
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (e: Exception) {
+                // 무시
+            }
+            return
+        }
+        applySenderRotation(quiet = false)
+    }
+
+    /** 공기계의 자동 회전/사용자 회전 설정을 바꾼다 (WRITE_SETTINGS 필요). */
+    private fun applySenderRotation(quiet: Boolean) {
+        val mode = prefs.senderRotation
+        try {
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                SenderRotation.accelerometerEnabled(mode)
+            )
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.USER_ROTATION,
+                SenderRotation.userRotation(mode)
+            )
+            if (!quiet) toast("공기계 화면 회전: ${SenderRotation.label(mode)}")
+        } catch (e: Exception) {
+            if (!quiet) toast("화면 회전을 바꾸지 못했어요: ${e.message}")
+        }
+    }
+
+    /** 빠른 토글 버튼 색·문구 — 종료 상태면 빨간 배경에 흰 글씨 */
+    private fun applyQuickButton(button: TextView, state: Controls.QuickButton) {
+        button.text = state.label
+        if (state.danger) {
+            button.setBackgroundResource(R.drawable.bg_danger)
+            button.setTextColor(ContextCompat.getColor(this, R.color.on_danger))
+        } else {
+            button.setBackgroundResource(R.drawable.bg_input)
+            button.setTextColor(ContextCompat.getColor(this, R.color.accent))
+        }
     }
 
     // ------------------------------------------------------------ 동작
@@ -579,6 +733,7 @@ class MainActivity : AppCompatActivity() {
         }
         ContextCompat.startForegroundService(this, Intent(this, OverlayService::class.java))
         toast("미니창을 띄웠어요")
+        handler.postDelayed({ refreshStatus() }, 250)
     }
 
     private fun stopViewer() {
@@ -591,6 +746,7 @@ class MainActivity : AppCompatActivity() {
             // 이미 꺼져 있음
         }
         toast("미니창을 닫았어요")
+        handler.postDelayed({ refreshStatus() }, 250)
     }
 
     private fun startSender() {
@@ -600,6 +756,7 @@ class MainActivity : AppCompatActivity() {
             Intent(this, SenderService::class.java).apply { action = SenderService.ACTION_START }
         )
         toast("화면 송신을 시작했어요 (포트 ${prefs.port})")
+        handler.postDelayed({ refreshStatus() }, 250)
         // H.264(60fps)는 화면 캡처 동의가 필요하다 → 아직 없으면 바로 물어본다.
         if (prefs.wantsH264 && !SenderService.projectionActive) {
             handler.postDelayed({ requestProjection() }, 400)
@@ -616,6 +773,7 @@ class MainActivity : AppCompatActivity() {
             // 이미 꺼져 있음
         }
         toast("송신을 멈췄어요")
+        handler.postDelayed({ refreshStatus() }, 250)
     }
 
     private fun requestProjection() {
@@ -705,7 +863,10 @@ class MainActivity : AppCompatActivity() {
            · [접근성 서비스 켜기] → 목록에서 '피클 미러 화면 송신'을 켭니다. (1회)
            · [화면 캡처 허용 (H.264 고속 스트리밍)]을 누르고 '지금 시작'을 고릅니다. (1회)
              → H.264 하드웨어 인코딩으로 최대 60fps. 허용하지 않으면 예전처럼 JPEG(최대 24fps)로 보냅니다.
-           · [송신 시작]을 누릅니다. 화면에 보이는 ws:// 주소를 메인폰에 입력합니다.
+           · 첫 화면의 [▶ 송신 시작]을 누릅니다. 화면에 보이는 ws:// 주소를 메인폰에 입력합니다.
+             (스트리밍 모드·FPS·해상도·포트는 [고급 설정] 안에 있습니다)
+           · [📱 공기계 화면 회전]을 누르면 자동 회전 → 가로 고정 → 세로 고정으로 바뀝니다.
+             (처음 한 번 '시스템 설정 변경 허용'을 켜는 화면으로 이동합니다)
            · Tailscale두 폰이 같은 계정으로 연결돼 있어야 합니다.
            · 자동 잠금 해제를 위해 공기계 화면 잠금 방식은 '없음' 또는 '드래그(밀어서 잠금 해제)'로 두세요.
              (PIN·패턴·생체인식은 보안상 앱이 풀 수 없고, 잠금 화면 스와이프까지만 도와줍니다)
@@ -715,7 +876,8 @@ class MainActivity : AppCompatActivity() {
            · 맨 위 [권한 체크리스트] 카드에서 접근성 서비스 · 다른 앱 위에 표시 ·
              배터리 최적화 제외 · 화면 캡처 동의 4개 상태를 한눈에 보고, 꺼진 항목은
              옆 버튼(켜기/허용/제외/동의) 한 번으로 해당 설정으로 이동합니다.
-           · [표시 권한]으로 '다른 앱 위에 표시'를 허용합니다.
+           · 4개 모두 허용되면 체크리스트 카드는 '✓ 권한 4/4 준비 완료 · 펼치기' 한 줄로 자동으로 접힙니다.
+           · [표시 권한]으로 '다른 앱 위에 표시'를 허용합니다. (주소 입력·연결 방식·투명도는 [고급 설정])
            · [공기계 기기 프로필]에서 여러 공기계(이름·집/외부/MCP 주소)를 칩으로 저장하고
              탭 한 번으로 전환합니다. ＋ 이 기기 추가 / 현재 기기 삭제로 관리합니다.
            · 🏠 집(WiFi) 주소와 🌍 외부(Tailscale) 주소를 각각 넣어 두고,
@@ -725,12 +887,15 @@ class MainActivity : AppCompatActivity() {
              탭 좌표도 레터박스 여백을 빼고 정확히 전달됩니다.
            · [🏠 집] / [🌍 외부] 스위치를 누르면 열려 있는 미니창이 바로 재연결됩니다.
 
-        3) 미니창 조작
-           · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, − 로 최소화, ✕ 로 닫기.
-           · − (최소화) 를 누르면 창이 작은 알약(▢ 기기 이름)만 남습니다.
-             알약을 끌어 이동하고, 탭하면 창이 다시 펼쳐집니다. 최소화 중에도 연결은 유지됩니다.
+        3) 미니창 조작 · 끄기 (v0.2.3)
+           · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, − 로 최소화, 오른쪽 빨간 ✕ 로 바로 끄기.
+           · − (최소화) 를 누르면 창이 작은 알약(⤢ 기기 이름 ✕)만 남습니다.
+             알약의 ⤢ 라벨을 탭하면 창이 다시 펼쳐지고, 빨간 ✕ 를 탭하면 바로 끕니다.
+           · 앱 첫 화면 맨 위의 빨간 [■ 미니창 끄기] · [■ 송신 중지] 버튼,
+             그리고 알림창의 [미니창 끄기] / [송신 중지] 버튼으로도 원터치 종료됩니다.
            · 창 안을 탭하면 공기계에 탭, 끌면 스와이프가 전달됩니다.
-           · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ◐ 는 투명도 순환(100→75→50→35%), ▾ 는 접기.
+           · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ◐ 는 투명도 순환(100→75→50→35%), ⟳ 는 창 방향(자동→가로→세로), ▾ 는 접기.
+           · 창 방향을 가로/세로로 고정하면 영상이 어긋날 때 영상을 90° 돌려 넓은 가로 창(또는 세로 창)으로 보여 줍니다.
            · 타이틀 바 왼쪽 🏠/🌍 배지를 탭하면 집/외부/자동 프로필을 순서대로 바꾸며 재연결합니다.
            · 연결하면 공기계가 자동으로 켜지고 잠금 해제를 시도합니다.
              메인폰 연결이 끊기면 공기계는 다시 화면이 꺼져 쉴 수 있습니다.

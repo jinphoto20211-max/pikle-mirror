@@ -1,7 +1,7 @@
 # 피클 미러 (Pickle Mirror)
 
 메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
-미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.2 · H.264 60fps)
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.3 · H.264 60fps)
 
 - APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
 - 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
@@ -27,6 +27,9 @@
 | 다중 공기계 (0.2.2) | `Prefs` 에 여러 공기계 프로필(이름·🏠 집 주소·🌍 외부 주소·MCP 주소)을 저장. 뷰어 탭의 칩을 탭하면 그 기기로 바로 전환(떠 있는 미니창도 재연결), `＋ 이 기기 추가` / `현재 기기 삭제` |
 | 상태 API (0.2.2) | 공기계 `GET /status` — 권한 4종·연결 수·스트리밍(H.264/JPEG·해상도·fps·비트레이트)·캡처 방식·뷰어 이름을 경량 JSON 으로 반환 |
 | 자동 재연결 (0.2.2) | 뷰어 WebSocket 이 끊기면 0.8초 → 1.6 → 3.2 … 최대 15초 **지수 백오프(20% 지터)** 로 자동 재연결. 3초 이상 안정적으로 붙어 있다가 끊어진 경우는 백오프 초기화 |
+| 종료 버튼 (0.2.3) | 미니창 타이틀 바의 **빨간 ✕(32×30dp)** · 최소화 알약의 **✕** · 메인 화면 첫 줄의 **빨간 [■ 미니창 끄기] / [■ 송신 중지]** · 알림창의 **[미니창 끄기] / [송신 중지]** 액션으로 어디서든 원터치 종료 |
+| 스크롤 최소화 (0.2.3) | 권한 체크리스트는 4/4 허용 시 `✓ 권한 4/4 준비 완료 · 펼치기` **한 줄로 자동 접힘**(헤더 탭으로 펼침/접기, 미허용 항목이 있으면 항상 펼침). 첫 화면에 빠른 상태 · 켜기/끄기 · 기기 프로필 · 집↔외부 전환을 모으고 주소 입력·연결 방식·투명도·스트리밍 설정·사용법은 접이식 고급 설정으로 숨김 |
+| 가로·세로 전환 (0.2.3) | 미니창 하단 바 `⟳` 버튼으로 창 방향을 **자동 → 가로 → 세로** 순으로 전환(영상과 창 방향이 다르면 영상을 90° 회전해 맞춤, 터치 좌표도 유지). 공기계 탭의 **📱 공기계 화면 회전** 버튼으로 공기계 시스템 회전을 자동 회전/가로 고정/세로 고정으로 토글(처음 한 번 '시스템 설정 변경 허용' 필요) |
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
@@ -36,7 +39,7 @@
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.2.2.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.2.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.2.3.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.3.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -81,7 +84,7 @@ curl http://192.168.55.84:8765/status   # → 권한·연결·스트리밍 상�
 `/status` 응답 예:
 
 ```json
-{"ok":true,"service":"pickle-mirror","version":"0.2.2","listening":true,"port":8765,"clients":1,
+{"ok":true,"service":"pickle-mirror","version":"0.2.3","listening":true,"port":8765,"clients":1,
  "stream":{"mode":"h264","width":720,"height":1560,"fps":60,"bitrateKbps":6000,"info":"H.264 720x1560 · 60fps"},
  "capture":"MediaProjection(H.264)",
  "permissions":{"accessibility":true,"overlay":true,"batteryOptimizationIgnored":true,"projectionConsent":true},

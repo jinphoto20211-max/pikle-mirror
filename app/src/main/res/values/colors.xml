@@ -8,5 +8,7 @@
     <color name="text_dim">#9A9AA8</color>
     <color name="accent">#FF7BA9</color>
     <color name="ok">#7CF08A</color>
+    <color name="danger">#E5484D</color>
+    <color name="on_danger">#FFFFFF</color>
     <color name="off">#6B6B78</color>
 </resources>

@@ -223,6 +223,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("viewer_big", false)
         set(v) = sp.edit().putBoolean("viewer_big", v).apply()
 
+    /** v0.2.3: 미니창 방향 (auto / landscape / portrait) */
+    var viewerOrientation: String
+        get() = ViewerOrientation.normalize(sp.getString("viewer_orientation", ViewerOrientation.AUTO))
+        set(v) = sp.edit().putString("viewer_orientation", ViewerOrientation.normalize(v)).apply()
+
+    /** v0.2.3: 공기계 화면 회전 설정 (auto / landscape / portrait) */
+    var senderRotation: String
+        get() = SenderRotation.normalize(sp.getString("sender_rotation", SenderRotation.AUTO))
+        set(v) = sp.edit().putString("sender_rotation", SenderRotation.normalize(v)).apply()
+
     /**
      * 미니창 투명도(%). 30 ~ 100, 기본 100(불투명).
      * 설정 화면 슬라이더와 미니창의 ◐ 버튼이 같은 값을 공유한다.

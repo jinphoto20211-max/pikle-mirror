@@ -25,7 +25,7 @@
 
             <TextView
                 android:id="@+id/profileBadge"
-                android:layout_width="18dp"
+                android:layout_width="16dp"
                 android:layout_marginEnd="2dp"
                 android:layout_height="match_parent"
                 android:clickable="true"
@@ -47,7 +47,7 @@
 
             <TextView
                 android:id="@+id/btnSize"
-                android:layout_width="24dp"
+                android:layout_width="22dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -58,7 +58,7 @@
 
             <TextView
                 android:id="@+id/btnMenu"
-                android:layout_width="24dp"
+                android:layout_width="22dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -70,7 +70,7 @@
             <!-- 0.2.2: 최소화(-) — 창을 작은 알약(아이콘)으로 접고, 알약을 탭하면 복원 -->
             <TextView
                 android:id="@+id/btnMin"
-                android:layout_width="24dp"
+                android:layout_width="22dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:contentDescription="최소화"
@@ -80,16 +80,21 @@
                 android:textColor="@color/text"
                 android:textSize="15sp" />
 
+            <!-- v0.2.3: 닫기(✕) — 빨간 버튼으로 넓고 뚜렷하게(32dp x 30dp) -->
             <TextView
                 android:id="@+id/btnClose"
-                android:layout_width="24dp"
-                android:layout_height="40dp"
+                android:layout_width="32dp"
+                android:layout_height="30dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_danger"
                 android:clickable="true"
+                android:contentDescription="미니창 끄기"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="✕"
-                android:textColor="@color/text"
-                android:textSize="13sp" />
+                android:textColor="@color/on_danger"
+                android:textSize="15sp"
+                android:textStyle="bold" />
         </com.naeun.picklemirror.viewer.DraggableTitleBar>
 
         <FrameLayout
@@ -222,6 +227,20 @@
                 android:textColor="@color/text_dim"
                 android:textSize="13sp" />
 
+            <!-- v0.2.3: 가로↔세로 전환 (자동 → 가로 → 세로 → 자동) -->
+            <TextView
+                android:id="@+id/btnRotate"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:contentDescription="가로/세로 전환"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="⟳"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp" />
+
             <TextView
                 android:id="@+id/btnCollapse"
                 android:layout_width="0dp"
@@ -300,8 +319,24 @@
             android:contentDescription="창 복원"
             android:focusable="true"
             android:gravity="center"
-            android:text="▢ 서브폰"
+            android:text="⤢ 서브폰"
             android:textColor="@color/text"
             android:textSize="11sp" />
+
+        <!-- v0.2.3: 최소화 알약에서도 끄기(✕)를 바로 누를 수 있다 -->
+        <TextView
+            android:id="@+id/btnClosePill"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_danger"
+            android:clickable="true"
+            android:contentDescription="미니창 끄기"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="@color/on_danger"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </com.naeun.picklemirror.viewer.DraggableTitleBar>
 </FrameLayout>

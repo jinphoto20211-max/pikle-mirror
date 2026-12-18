@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- v0.2.2: 권한 체크리스트의 '배터리 최적화 제외' 원클릭 요청 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- v0.2.3: 공기계 화면 회전 강제(가로/세로 고정) — 사용자가 '시스템 설정 변경 허용'을 켜면 동작 -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
     <application
         android:allowBackup="false"

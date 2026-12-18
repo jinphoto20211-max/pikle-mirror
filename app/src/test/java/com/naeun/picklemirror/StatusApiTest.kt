@@ -28,7 +28,7 @@ class StatusApiTest {
             viewerName = "서브폰"
         )
         assertTrue(json.startsWith("{\"ok\":true"))
-        assertTrue(json.contains("\"version\":\"0.2.2\""))
+        assertTrue(json.contains("\"version\":\"0.2.3\""))
         assertTrue(json.contains("\"listening\":true"))
         assertTrue(json.contains("\"port\":8765"))
         assertTrue(json.contains("\"clients\":2"))

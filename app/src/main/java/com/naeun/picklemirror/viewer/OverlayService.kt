@@ -25,13 +25,16 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.view.ContextThemeWrapper
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.naeun.picklemirror.Controls
 import com.naeun.picklemirror.MainActivity
 import com.naeun.picklemirror.Notifs
 import com.naeun.picklemirror.Prefs
 import com.naeun.picklemirror.R
+import com.naeun.picklemirror.ViewerOrientation
 
 /**
  * 메인폰에서 도는 플로팅 오버레이 뷰어.
@@ -88,6 +91,8 @@ class OverlayService : Service(), VideoSink {
     private var btnCollapse: TextView? = null
     private var btnAlpha: TextView? = null
     private var btnMin: TextView? = null
+    private var btnClosePill: TextView? = null
+    private var btnRotate: TextView? = null
     private var alphaHint: TextView? = null
 
     /** 0.2.2: 최소화(-) 상태 — 카드 대신 작은 알약([minPill])만 보인다. */
@@ -112,6 +117,12 @@ class OverlayService : Service(), VideoSink {
 
     /** 미니창의 화면 영역 너비(dp) — 작게/크게 버튼으로 바뀐다. */
     private var windowWidth = 0
+
+    /** v0.2.3: 창 방향(자동/가로/세로) 과 영상 뷰 회전 각도 */
+    private var orientationMode = ViewerOrientation.AUTO
+    private var contentRotationDeg = 0
+    private var holderWidthPx = 0
+    private var holderHeightPx = 0
 
     private var aspectRatio = 2.22f
 
@@ -155,6 +166,7 @@ class OverlayService : Service(), VideoSink {
 
         big = prefs.big
         alphaPercent = prefs.overlayAlpha
+        orientationMode = ViewerOrientation.normalize(prefs.viewerOrientation)
         windowWidth = dp(if (big) 320 else 150)
         wm = getSystemService(WindowManager::class.java)
         attachOverlay()
@@ -211,12 +223,19 @@ class OverlayService : Service(), VideoSink {
     }
 
     private fun startForegroundCompat() {
+        // v0.2.3: 알림창에서도 '미니창 끄기' 원터치 종료
+        val actions = Notifs.stopServiceActions(
+            this,
+            Controls.viewerNotificationActions(),
+            OverlayService::class.java
+        )
         val notification = Notifs.build(
             this,
             Notifs.CHANNEL_VIEWER,
             "피클 미러 · 미니창",
             "공기계 화면을 보는 중",
-            true
+            true,
+            actions
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -253,6 +272,8 @@ class OverlayService : Service(), VideoSink {
         btnCollapse = view.findViewById(R.id.btnCollapse)
         btnAlpha = view.findViewById(R.id.btnAlpha)
         btnMin = view.findViewById(R.id.btnMin)
+        btnClosePill = view.findViewById(R.id.btnClosePill)
+        btnRotate = view.findViewById(R.id.btnRotate)
         alphaHint = view.findViewById(R.id.alphaHint)
         minPill = view.findViewById(R.id.minPill)
         minPillLabel = view.findViewById(R.id.minPillLabel)
@@ -260,6 +281,7 @@ class OverlayService : Service(), VideoSink {
         titleName?.text = prefs.viewerName
         profileBadge?.text = profileIcon(prefs.wsProfile)
         btnSize?.text = if (big) "⤡" else "⤢"
+        btnRotate?.text = ViewerOrientation.icon(orientationMode)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -330,8 +352,13 @@ class OverlayService : Service(), VideoSink {
 
     /** 바꾼 값이 눈에 보이도록 화면 아래에 잠깐 퍼센트를 보여 준다. */
     private fun showAlphaHint(percent: Int) {
+        showHint(if (percent >= Prefs.MAX_ALPHA) "투명도 100%" else "투명도 $percent%")
+    }
+
+    /** 화면 아래에 짧은 안내 문구를 잠시 보여 준다 (투명도 · 창 방향). */
+    private fun showHint(text: String) {
         val view = alphaHint ?: return
-        view.text = if (percent >= Prefs.MAX_ALPHA) "투명도 100%" else "투명도 $percent%"
+        view.text = text
         view.visibility = View.VISIBLE
         main.removeCallbacks(hideAlphaHint)
         main.postDelayed(hideAlphaHint, 1300)
@@ -354,9 +381,59 @@ class OverlayService : Service(), VideoSink {
     private fun applyImageSize() {
         val holder = imageHolder ?: return
         val lp = holder.layoutParams as? LinearLayout.LayoutParams ?: return
-        lp.width = windowWidth
-        lp.height = (windowWidth * aspectRatio).toInt().coerceAtLeast(dp(80))
+        val density = resources.displayMetrics.density
+        val screenWd = (resources.displayMetrics.widthPixels / density).toInt()
+        val maxWd = (screenWd - 20).coerceAtLeast(140)
+        val layout = ViewerOrientation.compute(
+            mode = orientationMode,
+            big = big,
+            maxWidthDp = maxWd,
+            videoW = videoWidth,
+            videoH = videoHeight,
+            fallbackAspect = aspectRatio
+        )
+        val wPx = dp(layout.widthDp)
+        val hPx = dp(layout.heightDp)
+        lp.width = wPx
+        lp.height = hPx
         holder.layoutParams = lp
+        holderWidthPx = wPx
+        holderHeightPx = hPx
+        contentRotationDeg = layout.rotationDeg
+        applyContentTransform()
+    }
+
+    /**
+     * v0.2.3: 가로↔세로 전환 — 90° 회전할 때는 영상 뷰의 가로/세로 크기를 바껴 끼우고 회전한다.
+     * (회전된 뷰는 터치 좌표도 안드로이드가 뷰 로컬 좌표로 되돌려 주므로 터치 매핑은 그대로 맞는다)
+     */
+    private fun applyContentTransform() {
+        val rotated = contentRotationDeg == 90 || contentRotationDeg == 270
+        for (v in listOfNotNull(image, videoView)) {
+            val lp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
+            if (rotated) {
+                lp.width = holderHeightPx
+                lp.height = holderWidthPx
+                lp.gravity = Gravity.CENTER
+            } else {
+                lp.width = FrameLayout.LayoutParams.MATCH_PARENT
+                lp.height = FrameLayout.LayoutParams.MATCH_PARENT
+                lp.gravity = Gravity.CENTER
+            }
+            v.layoutParams = lp
+            v.rotation = contentRotationDeg.toFloat()
+        }
+    }
+
+    /** v0.2.3: 창 방향 버튼 — 자동 → 가로 → 세로 → 자동 */
+    private fun cycleOrientation() {
+        val next = ViewerOrientation.next(orientationMode)
+        orientationMode = next
+        prefs.viewerOrientation = next
+        btnRotate?.text = ViewerOrientation.icon(orientationMode)
+        applyImageSize()
+        showHint("창 방향: ${ViewerOrientation.label(orientationMode)}")
+        lastStatus = "창 방향 ${ViewerOrientation.label(orientationMode)}"
     }
 
     private fun wireTitleBar(view: View) {
@@ -369,9 +446,10 @@ class OverlayService : Service(), VideoSink {
             }
         }
 
-        // 0.2.2: 최소화(-) → 작은 알약만 남김. 알약을 탭하면 복원.
+        // 0.2.2: 최소화(-) → 작은 알약만 남김. 알약 라벨을 탭하면 복원, ✕ 를 탭하면 종료.
         btnMin?.setOnClickListener { setMinimized(true) }
         minPillLabel?.setOnClickListener { setMinimized(false) }
+        btnClosePill?.setOnClickListener { stopSelf() }
 
         view.findViewById<View>(R.id.btnSize).setOnClickListener {
             big = !big
@@ -382,7 +460,6 @@ class OverlayService : Service(), VideoSink {
             link?.setTargetWidth(windowWidth)
             lastStatus = if (big) "큰 창" else "작은 창"
         }
-
         view.findViewById<View>(R.id.btnMenu).setOnClickListener {
             try {
                 startActivity(
@@ -419,8 +496,8 @@ class OverlayService : Service(), VideoSink {
         minPill?.visibility = if (min) View.VISIBLE else View.GONE
         if (min) {
             setTextRowVisible(false)
-            minPillLabel?.text = "▢ ${prefs.viewerName}"
-            lastStatus = "최소화 · 알약을 탭하면 복원"
+            minPillLabel?.text = "⤢ ${prefs.viewerName}"
+            lastStatus = "최소화 · ⤢ 탭하면 복원 · ✕ 종료"
         } else {
             lastStatus = "창 복원"
         }
@@ -545,6 +622,7 @@ class OverlayService : Service(), VideoSink {
             btnCollapse?.text = if (collapsed) "▴" else "▾"
         }
         btnAlpha?.setOnClickListener { cycleAlpha() }
+        view.findViewById<View>(R.id.btnRotate).setOnClickListener { cycleOrientation() }
     }
 
     private fun setTextRowVisible(show: Boolean) {
@@ -606,7 +684,7 @@ class OverlayService : Service(), VideoSink {
         link = null
         val name = prefs.viewerName
         titleName?.text = name
-        minPillLabel?.text = "▢ $name"
+        minPillLabel?.text = "⤢ $name"
         profileBadge?.text = profileIcon(prefs.wsProfile)
         applyAlpha(prefs.overlayAlpha, save = false)
         startLink()

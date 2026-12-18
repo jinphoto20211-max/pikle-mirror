@@ -8,7 +8,7 @@ package com.naeun.picklemirror.sender
  */
 object StatusApi {
 
-    const val VERSION = "0.2.2"
+    const val VERSION = "0.2.3"
 
     fun build(
         listening: Boolean,

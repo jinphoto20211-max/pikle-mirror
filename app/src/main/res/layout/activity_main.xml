@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v0.2.3: 스크롤 최소화 — 첫 화면에 권한 요약 · 현재 상태 · 켜기/끄기 · 기기 프로필 · 집↔외부 전환이 모두 들어오도록 컴팩트하게 재구성 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,39 +9,53 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="12dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="피클 미러"
-            android:textColor="@color/text"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="14dp"
-            android:text="메인폰 위 미니창으로 공기계 화면 보기 + 터치 제어 · v0.2.2"
-            android:textColor="@color/text_dim"
-            android:textSize="12sp" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="피클 미러"
+                android:textColor="@color/text"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
-        <!-- ================= v0.2.2 권한 체크리스트 카드 ================= -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="메인폰 미니창 · v0.2.3"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- ================= v0.2.2/0.2.3 권한 체크리스트 카드 (4/4 면 한 줄로 자동 접힘) ================= -->
         <LinearLayout
             android:id="@+id/checklistCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/bg_inputbox"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp">
 
             <LinearLayout
+                android:id="@+id/checklistHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center_vertical"
+                android:minHeight="28dp"
                 android:orientation="horizontal">
 
                 <TextView
@@ -49,148 +64,212 @@
                     android:layout_weight="1"
                     android:text="권한 체크리스트"
                     android:textColor="@color/text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/textChecklistSummary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0/4 허용"
+                    android:text="○/4 허용"
                     android:textColor="@color/accent"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/checklistBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="꺼진 항목은 오른쪽 버튼 한 번으로 해당 설정으로 이동합니다. 4개 모두 허용하면 이 카드는 한 줄로 자동으로 접힙니다."
+                    android:textColor="@color/text_dim"
+                    android:textSize="10sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textCheckAccessibility"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="○ 접근성 서비스"
+                        android:textColor="@color/text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnFixAccessibility"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_input"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="켜기"
+                        android:textColor="@color/accent"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textCheckOverlay"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="○ 다른 앱 위에 표시"
+                        android:textColor="@color/text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnFixOverlay"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_input"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="허용"
+                        android:textColor="@color/accent"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textCheckBattery"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="○ 배터리 최적화 제외"
+                        android:textColor="@color/text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnFixBattery"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_input"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="제외"
+                        android:textColor="@color/accent"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textCheckProjection"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="○ 화면 캡처 동의"
+                        android:textColor="@color/text_dim"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnFixProjection"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_input"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="동의"
+                        android:textColor="@color/accent"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ================= v0.2.3 빠른 상태 · 원터치 켜기/끄기 ================= -->
+        <LinearLayout
+            android:id="@+id/quickCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_inputbox"
+            android:orientation="vertical"
+            android:padding="10dp">
 
             <TextView
+                android:id="@+id/textQuickStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="꺼진 항목은 오른쪽 버튼 한 번으로 해당 설정으로 이동합니다. 화면 캡처 동의는 앱을 다시 시작하면 시스템 팝업으로 다시 승인해야 합니다."
-                android:textColor="@color/text_dim"
-                android:textSize="10sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/textCheckAccessibility"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="○ 접근성 서비스"
-                    android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnFixAccessibility"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:background="@drawable/bg_input"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="켜기"
-                    android:textColor="@color/accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="미니창 ○ 닫힘 · 송신 ○ 중지됨"
+                android:textColor="@color/text"
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/textCheckOverlay"
+                    android:id="@+id/btnQuickViewer"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
-                    android:text="○ 다른 앱 위에 표시"
-                    android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnFixOverlay"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
                     android:background="@drawable/bg_input"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="허용"
+                    android:text="▶ 미니창 띄우기"
                     android:textColor="@color/accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/textCheckBattery"
+                    android:id="@+id/btnQuickSender"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="○ 배터리 최적화 제외"
-                    android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnFixBattery"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
                     android:background="@drawable/bg_input"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="제외"
+                    android:text="▶ 송신 시작"
                     android:textColor="@color/accent"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/textCheckProjection"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="○ 화면 캡처 동의"
-                    android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnFixProjection"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:background="@drawable/bg_input"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="동의"
-                    android:textColor="@color/accent"
-                    android:textSize="11sp" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
@@ -204,7 +283,11 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="메인폰 (보기)" />
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="40dp"
+                android:text="메인폰 (보기)"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/tabSender"
@@ -212,7 +295,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="공기계 (송신)" />
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="40dp"
+                android:text="공기계 (송신)"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- ================= 메인폰: 뷰어 ================= -->
@@ -220,32 +307,23 @@
             android:id="@+id/panelViewer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_inputbox"
             android:orientation="vertical"
-            android:padding="14dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="미니창 설정"
-                android:textColor="@color/text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+            android:padding="12dp">
 
             <!-- v0.2.2: 여러 공기계(기기) 프로필 저장·전환 -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="공기계 기기 프로필 (여러 대를 저장해 두고 전환)"
+                android:text="공기계 기기 프로필 (탭해서 전환)"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -258,13 +336,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btnAddProfile"
                     android:layout_width="0dp"
-                    android:layout_height="34dp"
+                    android:layout_height="28dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_input"
                     android:clickable="true"
@@ -272,12 +350,12 @@
                     android:gravity="center"
                     android:text="＋ 이 기기 추가"
                     android:textColor="@color/accent"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/btnDeleteProfile"
                     android:layout_width="0dp"
-                    android:layout_height="34dp"
+                    android:layout_height="28dp"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_input"
@@ -286,98 +364,15 @@
                     android:gravity="center"
                     android:text="현재 기기 삭제"
                     android:textColor="@color/text_dim"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="기기 이름 (미니창 제목)"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <EditText
-                android:id="@+id/inputDeviceName"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="서브폰"
-                android:inputType="text"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="연결 방식"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <RadioGroup
-                android:id="@+id/groupMode"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <RadioButton
-                    android:id="@+id/radioWs"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="WebSocket (실시간)"
-                    android:textColor="@color/text"
-                    android:textSize="13sp" />
-
-                <RadioButton
-                    android:id="@+id/radioMcp"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="HTTP MCP (폴링)"
-                    android:textColor="@color/text"
-                    android:textSize="13sp" />
-            </RadioGroup>
-
+            <!-- 자주 쓰는 주소 전환 (첫 화면에 노출) -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="🏠 집 (WiFi) 주소"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <EditText
-                android:id="@+id/inputWsHome"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="192.168.55.84:8765"
-                android:inputType="textUri"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="🌍 외부 (Tailscale) 주소"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <EditText
-                android:id="@+id/inputWsExt"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="100.x.x.x:8765"
-                android:inputType="textUri"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="연결할 주소 (스위치: 누르면 바로 전환)"
+                android:text="연결 주소 (탭하면 바로 전환 · 미니창 즉시 재연결)"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
 
@@ -392,6 +387,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:minHeight="36dp"
                     android:text="🏠 집"
                     android:textColor="@color/text"
                     android:textSize="13sp" />
@@ -401,6 +397,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:minHeight="36dp"
                     android:text="🌍 외부"
                     android:textColor="@color/text"
                     android:textSize="13sp" />
@@ -410,111 +407,49 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:minHeight="36dp"
                     android:text="🔄 자동"
                     android:textColor="@color/text"
                     android:textSize="13sp" />
             </RadioGroup>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="MCP 주소"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <EditText
-                android:id="@+id/inputMcp"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="http://100.x.x.x:8080/mcp"
-                android:inputType="textUri"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
-            <EditText
-                android:id="@+id/inputMcpToken"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:hint="Bearer 토큰 (없으면 비움)"
-                android:inputType="textPassword"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <EditText
-                    android:id="@+id/inputFps"
-                    android:layout_width="0dp"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="FPS"
-                    android:inputType="number"
-                    android:textColor="@color/text"
-                    android:textSize="14sp" />
+                    android:text="기기 이름"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
 
                 <EditText
-                    android:id="@+id/inputQuality"
+                    android:id="@+id/inputDeviceName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:hint="화질(1~100)"
-                    android:inputType="number"
+                    android:background="@drawable/bg_input"
+                    android:hint="서브폰"
+                    android:inputType="text"
+                    android:minHeight="38dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
                     android:textColor="@color/text"
-                    android:textSize="14sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="미니창 투명도 (30% ~ 100%)"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <SeekBar
-                    android:id="@+id/inputAlpha"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="100"
-                    android:min="30"
-                    android:progress="100" />
-
-                <TextView
-                    android:id="@+id/textAlpha"
-                    android:layout_width="94dp"
-                    android:layout_height="wrap_content"
-                    android:gravity="end"
-                    android:text="투명도: 100%"
-                    android:textColor="@color/text"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="※ 슬라이더를 움직이면 떠 있는 미니창에 바로 적용돼요. 미니창 아래 ◐ 버튼으로도 100% → 75% → 50% → 35% 순환할 수 있습니다."
-                android:textColor="@color/text_dim"
-                android:textSize="10sp" />
 
             <TextView
                 android:id="@+id/textViewerStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
+                android:maxLines="2"
                 android:text="대기 중"
                 android:textColor="@color/text_dim"
                 android:textSize="12sp" />
@@ -530,23 +465,221 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="표시 권한" />
+                    android:insetTop="0dp"
+                    android:layout_marginEnd="6dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="40dp"
+                    android:text="표시 권한"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnStartViewer"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1.4"
-                    android:text="미니창 띄우기" />
+                    android:layout_weight="1.3"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="40dp"
+                    android:text="▶ 미니창 띄우기"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnStopViewer"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="닫기" />
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1.3"
+                    android:background="@drawable/bg_danger"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="40dp"
+                    android:text="■ 미니창 끄기"
+                    android:textColor="@color/on_danger"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 접이식 고급 설정 -->
+            <TextView
+                android:id="@+id/btnToggleViewerAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="고급 설정 (주소 입력 · 연결 방식 · 투명도) ▾"
+                android:textColor="@color/accent"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/viewerAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="연결 방식"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <RadioGroup
+                    android:id="@+id/groupMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/radioWs"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="WebSocket (실시간)"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+
+                    <RadioButton
+                        android:id="@+id/radioMcp"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="HTTP MCP (폴링)"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="🏠 집 (WiFi) 주소"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/inputWsHome"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="192.168.55.84:8765"
+                    android:inputType="textUri"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="🌍 외부 (Tailscale) 주소"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/inputWsExt"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="100.x.x.x:8765"
+                    android:inputType="textUri"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="MCP 주소"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/inputMcp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="http://100.x.x.x:8080/mcp"
+                    android:inputType="textUri"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <EditText
+                    android:id="@+id/inputMcpToken"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="Bearer 토큰 (없으면 비움)"
+                    android:inputType="textPassword"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/inputFps"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="FPS"
+                        android:inputType="number"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/inputQuality"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:hint="화질(1~100)"
+                        android:inputType="number"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="미니창 투명도 (30% ~ 100%)"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <SeekBar
+                        android:id="@+id/inputAlpha"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100"
+                        android:min="30"
+                        android:progress="100" />
+
+                    <TextView
+                        android:id="@+id/textAlpha"
+                        android:layout_width="94dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:text="투명도: 100%"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="※ 슬라이더를 움직이면 떠 있는 미니창에 바로 적용돼요. 미니창 아래 ◐ 버튼으로도 100% → 75% → 50% → 35% 순환할 수 있습니다."
+                    android:textColor="@color/text_dim"
+                    android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -555,10 +688,10 @@
             android:id="@+id/panelSender"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_inputbox"
             android:orientation="vertical"
-            android:padding="14dp"
+            android:padding="12dp"
             android:visibility="gone">
 
             <TextView
@@ -566,141 +699,14 @@
                 android:layout_height="wrap_content"
                 android:text="화면 송신 (이 폰이 공기계일 때)"
                 android:textColor="@color/text"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/textAccStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="접근성 서비스: 확인 중"
-                android:textColor="@color/text_dim"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnAccessibility"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="접근성 서비스 켜기 (1회)" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="스트리밍 모드 (0.2.0 H.264)"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <RadioGroup
-                android:id="@+id/groupStream"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <RadioButton
-                    android:id="@+id/radioStreamAuto"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="자동"
-                    android:textColor="@color/text"
-                    android:textSize="13sp" />
-
-                <RadioButton
-                    android:id="@+id/radioStreamH264"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="H.264 전용"
-                    android:textColor="@color/text"
-                    android:textSize="13sp" />
-
-                <RadioButton
-                    android:id="@+id/radioStreamJpeg"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1.3"
-                    android:text="호환 JPEG"
-                    android:textColor="@color/text"
-                    android:textSize="13sp" />
-            </RadioGroup>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="H.264 목표 FPS · 해상도(가로 px) · 비트레이트(kbps)"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <EditText
-                    android:id="@+id/inputStreamFps"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:hint="60"
-                    android:inputType="number"
-                    android:textColor="@color/text"
-                    android:textSize="14sp" />
-
-                <EditText
-                    android:id="@+id/inputStreamWidth"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:hint="720"
-                    android:inputType="number"
-                    android:textColor="@color/text"
-                    android:textSize="14sp" />
-
-                <EditText
-                    android:id="@+id/inputStreamBitrate"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:hint="6000"
-                    android:inputType="number"
-                    android:textColor="@color/text"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="※ 자동 = H.264 먼저 시도, 안 되면 호환 JPEG 로 자동 전환. 60fps 는 두 폰 모두 H.264 일 때 나옵니다."
-                android:textColor="@color/text_dim"
-                android:textSize="10sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="포트"
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
-
-            <EditText
-                android:id="@+id/inputPort"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="8765"
-                android:inputType="number"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/textSenderStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:text="중지됨"
                 android:textColor="@color/text_dim"
                 android:textSize="12sp" />
@@ -709,7 +715,7 @@
                 android:id="@+id/textAddresses"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:textColor="@color/accent"
                 android:textIsSelectable="true"
                 android:textSize="12sp" />
@@ -725,66 +731,258 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="송신 시작" />
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="40dp"
+                    android:text="▶ 송신 시작"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnStopSender"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="중지" />
+                    android:background="@drawable/bg_danger"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="40dp"
+                    android:text="■ 송신 중지"
+                    android:textColor="@color/on_danger"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <TextView
+                android:id="@+id/textAccStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="※ 자동 잠금 해제: 공기계의 화면 잠금 방식을 '없음' 또는 '스와이프(드래그)'로 두는 것을 권장합니다. 메인폰이 연결되면 화면을 켜고 잠금을 걷어 내며, 연결이 끊기면 다시 화면이 꺼져 쉴 수 있습니다."
+                android:layout_marginTop="8dp"
+                android:text="접근성 서비스: 확인 중"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnAccessibility"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="38dp"
+                android:text="접근성 서비스 켜기 (1회)"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnProjection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="화면 캡처 허용 (H.264 고속 스트리밍)" />
+                android:layout_marginTop="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="40dp"
+                android:text="화면 캡처 허용 (H.264 고속 스트리밍)"
+                android:textSize="12sp" />
+
+            <!-- v0.2.3: 공기계 시스템 화면 회전 (자동 → 가로 고정 → 세로 고정) -->
+            <TextView
+                android:id="@+id/btnSenderRotate"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="📱 공기계 화면 회전: 자동 회전"
+                android:textColor="@color/accent"
+                android:textSize="12sp" />
 
             <TextView
+                android:id="@+id/btnToggleSenderAdvanced"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="고급 설정 (스트리밍 모드 · FPS · 해상도 · 포트) ▾"
+                android:textColor="@color/accent"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/senderAdvanced"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="※ 0.2.0 H.264 는 이 화면 캡처 동의가 있어야 합니다(최대 60fps). 동의가 없거나 실패하면 예전처럼 접근성 캡처(JPEG)로 자동 전환됩니다. 터치 제어는 어느 경우든 접근성 서비스가 필요합니다."
-                android:textColor="@color/text_dim"
-                android:textSize="11sp" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="스트리밍 모드 (0.2.0 H.264)"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <RadioGroup
+                    android:id="@+id/groupStream"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/radioStreamAuto"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="자동"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+
+                    <RadioButton
+                        android:id="@+id/radioStreamH264"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="H.264 전용"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+
+                    <RadioButton
+                        android:id="@+id/radioStreamJpeg"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.3"
+                        android:text="호환 JPEG"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="H.264 목표 FPS · 해상도(가로 px) · 비트레이트(kbps)"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/inputStreamFps"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="60"
+                        android:inputType="number"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/inputStreamWidth"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:hint="720"
+                        android:inputType="number"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/inputStreamBitrate"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:hint="6000"
+                        android:inputType="number"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="※ 자동 = H.264 먼저 시도, 안 되면 호환 JPEG 로 자동 전환. 60fps 는 두 폰 모두 H.264 일 때 나옵니다."
+                    android:textColor="@color/text_dim"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="포트"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/inputPort"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="8765"
+                    android:inputType="number"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="※ 자동 잠금 해제: 공기계의 화면 잠금 방식을 '없음' 또는 '스와이프(드래그)'로 두는 것을 권장합니다. 메인폰이 연결되면 화면을 켜고 잠금을 걷어 내며, 연결이 끊기면 다시 화면이 꺼져 쉴 수 있습니다."
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="※ 0.2.0 H.264 는 화면 캡처 동의가 있어야 합니다(최대 60fps). 동의가 없거나 실패하면 예전처럼 접근성 캡처(JPEG)로 자동 전환됩니다. 터치 제어는 어느 경우든 접근성 서비스가 필요합니다."
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- ================= 사용법 ================= -->
+        <!-- ================= 사용법 (기본 접힘) ================= -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_inputbox"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="10dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="사용법"
-                android:textColor="@color/text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:id="@+id/btnToggleHelp"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_input"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="사용법 보기 ▾"
+                android:textColor="@color/accent"
+                android:textSize="12sp" />
 
-            <TextView
-                android:id="@+id/textHelp"
+            <LinearLayout
+                android:id="@+id/helpBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="3dp"
-                android:textColor="@color/text_dim"
-                android:textSize="12sp" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/textHelp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/text_dim"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

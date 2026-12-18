@@ -66,4 +66,24 @@ object PermissionStatus {
     fun allGranted(items: List<Item>): Boolean = items.isNotEmpty() && items.all { it.granted }
 
     fun missingCount(items: List<Item>): Int = items.count { !it.granted }
+
+    /**
+     * v0.2.3: 체크리스트 본문 펼침 여부.
+     * 미허용 항목이 있으면 항상 펼치고, 4개 모두 허용일 때만 접을 수 있다(기본 접힘).
+     */
+    fun isExpanded(allGranted: Boolean, userExpanded: Boolean): Boolean = !allGranted || userExpanded
+
+    /**
+     * v0.2.3: 카드 헤더 한 줄 요약.
+     *  - 모두 허용: "✓ 권한 4/4 준비 완료 · 펼치기" / "✓ 권한 4/4 준비 완료 · 접기"
+     *  - 미허용 있음: "3/4 허용 · 접기"
+     */
+    fun headerText(items: List<Item>, expanded: Boolean): String {
+        val arrow = if (expanded) "접기" else "펼치기"
+        return if (allGranted(items)) {
+            "✓ 권한 ${items.size}/${items.size} 준비 완료 · $arrow"
+        } else {
+            "${summary(items)} · $arrow"
+        }
+    }
 }

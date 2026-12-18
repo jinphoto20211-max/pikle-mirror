@@ -14,6 +14,7 @@ import android.util.Log
 import android.app.KeyguardManager
 import android.os.PowerManager
 import android.provider.Settings
+import com.naeun.picklemirror.Controls
 import com.naeun.picklemirror.Notifs
 import com.naeun.picklemirror.PermissionStatus
 import com.naeun.picklemirror.Prefs
@@ -219,7 +220,13 @@ class SenderService : Service() {
             clientCount > 0 -> "송신 중 · 메인폰 ${clientCount}대 연결됨 · $streamInfo · 포트 ${prefs.port}"
             else -> "송신 중 · 메인폰 연결 대기 · $streamInfo · 포트 ${prefs.port}"
         }
-        return Notifs.build(this, Notifs.CHANNEL_SENDER, "피클 미러 · 화면 송신", text, true)
+        // v0.2.3: 알림창에서도 '송신 중지' 원터치 종료
+        val actions = Notifs.stopServiceActions(
+            this,
+            Controls.senderNotificationActions(),
+            SenderService::class.java
+        )
+        return Notifs.build(this, Notifs.CHANNEL_SENDER, "피클 미러 · 화면 송신", text, true, actions)
     }
 
     private fun refreshNotification() {
