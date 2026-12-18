@@ -1,6 +1,6 @@
 # pikle-mirror v0.2.3 — 종료 버튼 개선 · 스크롤 최소화 · 화면 가로·세로 전환
 
-**배포일** 2026-12-18 · **versionCode 10 / versionName 0.2.3** · 기능 커밋 `5d689da`
+**배포일** 2026-12-18 · **versionCode 10 / versionName 0.2.3** · 기능 커밋 `3264ad3`
 
 ## 새 기능
 
@@ -66,7 +66,7 @@
 ## 서명·설치
 
 - debug 인증서 SHA-256 `91abdd6382799f8fb6330caf78131e635d5801de75cd02ce547861f46f4b268a` — 기존 설치본과 동일, **덮어쓰기 설치 가능**.
-- APK 크기 **5,120,982 bytes** · SHA-256 `951124087695bc38f3f5d19d4d041f23d2120fa08c060939cbabf4715ee54b3a`.
+- APK 크기 **5,121,146 bytes** · SHA-256 `1aa9067dd3cd28089e6b2123cf93d5cf4a419905c0e3bb7b7295d415d40511de`.
 - `versionCode 10 / versionName 0.2.3` (`aapt dump badging` 확인).
 
 ## 설치·업데이트 방법
