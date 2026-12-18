@@ -1,6 +1,8 @@
 package com.naeun.picklemirror
 
 import android.content.Context
+import com.naeun.picklemirror.shizuku.ChannelEndpoint
+import com.naeun.picklemirror.shizuku.VirtualDisplaySpec
 
 /**
  * 앱 전체 설정. 서비스들은 각자 이 객체를 만들어 읽는다.
@@ -42,6 +44,14 @@ class Prefs(context: Context) {
         private const val OLD_MAX_WIDTH = 720
         private const val OLD_QUALITY = 60
         private const val OLD_FPS = 8
+
+        /** v0.3.0-poc: 뷰어가 볼 화면 채널 (공기계 / 가상화면 1·2) */
+        const val CHANNEL_MAIN = ChannelEndpoint.CHANNEL_MAIN
+        const val CHANNEL_VD1 = ChannelEndpoint.CHANNEL_VD1
+        const val CHANNEL_VD2 = ChannelEndpoint.CHANNEL_VD2
+
+        /** v0.3.0-poc: 가상화면 제어/API 기본 포트 (두 번째 가상화면 스트림은 +1) */
+        const val DEFAULT_VD_PORT = 8766
     }
 
     init {
@@ -244,6 +254,34 @@ class Prefs(context: Context) {
     var port: Int
         get() = sp.getInt("port", 8765)
         set(v) = sp.edit().putInt("port", v.coerceIn(1024, 65535)).apply()
+
+    // ------------------------------------------------------------ v0.3.0-poc 가상화면 (Shizuku)
+
+    /** 가상화면 제어/API 기본 포트 (기본 8766, 2번 슬롯은 vdPort+1) */
+    var vdPort: Int
+        get() = sp.getInt("vd_port", DEFAULT_VD_PORT).coerceIn(1024, 65534)
+        set(v) = sp.edit().putInt("vd_port", v.coerceIn(1024, 65534)).apply()
+
+    /** 가상화면 기본 크기(px) */
+    var vdWidth: Int
+        get() = sp.getInt("vd_width", VirtualDisplaySpec.DEFAULT_WIDTH)
+            .coerceIn(VirtualDisplaySpec.MIN_SIDE, VirtualDisplaySpec.MAX_SIDE)
+        set(v) = sp.edit().putInt("vd_width", v.coerceIn(VirtualDisplaySpec.MIN_SIDE, VirtualDisplaySpec.MAX_SIDE)).apply()
+
+    var vdHeight: Int
+        get() = sp.getInt("vd_height", VirtualDisplaySpec.DEFAULT_HEIGHT)
+            .coerceIn(VirtualDisplaySpec.MIN_SIDE, VirtualDisplaySpec.MAX_SIDE)
+        set(v) = sp.edit().putInt("vd_height", v.coerceIn(VirtualDisplaySpec.MIN_SIDE, VirtualDisplaySpec.MAX_SIDE)).apply()
+
+    /** 가상화면에 실행할 테스트 앱 패키지 */
+    var vdPackage: String
+        get() = sp.getString("vd_package", VirtualDisplaySpec.DEFAULT_PACKAGE) ?: VirtualDisplaySpec.DEFAULT_PACKAGE
+        set(v) = sp.edit().putString("vd_package", v.trim().ifBlank { VirtualDisplaySpec.DEFAULT_PACKAGE }).apply()
+
+    /** 뷰어가 볼 화면 채널: main(공기계) / vd1(가상화면 1) / vd2(가상화면 2) */
+    var viewerChannel: String
+        get() = ChannelEndpoint.normalizeChannel(sp.getString("viewer_channel", CHANNEL_MAIN))
+        set(v) = sp.edit().putString("viewer_channel", ChannelEndpoint.normalizeChannel(v)).apply()
 
     // ------------------------------------------------------------ 0.2.0 스트리밍
 

@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- v0.2.3: 공기계 화면 회전 강제(가로/세로 고정) — 사용자가 '시스템 설정 변경 허용'을 켜면 동작 -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- v0.3.0-poc: Shizuku API (provider AAR 매니페스트가 moe.shizuku.manager.permission.API_V23 를 함께 병합) -->
 
     <application
         android:allowBackup="false"
@@ -70,6 +71,26 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- v0.3.0-poc: Shizuku Provider (Shizuku Manager 와 앱 사이 바인더 전달) -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- v0.3.0-poc: Shizuku UserService (shell UID 2000 에서 실행되는 가상화면/입력 주입 담당) -->
+        <service
+            android:name=".shizuku.UserService"
+            android:exported="false" />
+
+        <!-- v0.3.0-poc: 가상화면 서비스 (HTTP API · WebSocket H.264 스트림 · displayId 다중 제어) -->
+        <service
+            android:name=".shizuku.VirtualDisplayService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

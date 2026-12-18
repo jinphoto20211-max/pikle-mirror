@@ -1,7 +1,7 @@
 # 피클 미러 (Pickle Mirror)
 
 메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
-미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.3 · H.264 60fps)
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.3.0-poc · Shizuku 가상화면 PoC · H.264 60fps)
 
 - APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
 - 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
@@ -37,9 +37,13 @@
 | 속도 (0.1.4) | 캡처(생산자)/인코딩·전송(소비자) 파이프라인 분리 + 최신 프레임 1장만 유지(밀리면 버림) · 터치 직후 50ms 에 다음 프레임 즉시 캡처 · 기본 `480px / 화질 50 / 12fps` |
 | 좌표 (0.1.5) | 캡처·터치 모두 **상태바·내비바 포함 전체 물리 화면** 기준 — `dispatchGesture` 와 1:1 로 맞춰 탭이 위로 밀리지 않음 · 화면 회전 시 캡처 크기 자동 재조정 · 미니창 `fitCenter` 여백 제외하고 좌표 매핑 |
 
+| 🧪 가상화면 PoC (0.3.0) | **Shizuku(shell UID 2000) 단독형 가상화면** — `dev.rikka.shizuku:api/provider 13.1.5` + AIDL `IUserService` + `UserService`. 물리 화면을 켜지 않아도 `DisplayManager.createVirtualDisplay`(4단계 플래그 후보·shell 컨텍스트 패키지 이름 우회·상세 오류 반환)로 **독립 가상화면(displayId 2, 3…)** 생성. `MediaCodec.createInputSurface()` 를 `VirtualDisplay.setSurface()` 에 **직접 연결(zero-copy)** 해 기존 `H264Streamer`/`MirrorWsServer` 로 60fps 스트리밍 |
+| 가상화면 다중 제어 (0.3.0) | 최대 **2개 가상화면**(슬롯 1→포트 8766, 슬롯 2→8767 · 공기계 RAM 고려). `ActivityOptions.setLaunchDisplayId`(→ `am start --display`)로 앱 독립 실행, `MotionEvent.setDisplayId` + `InputManager.injectInputEvent`(→ `input -d <id>`)로 displayId 별 터치/키 주입, `screencap -d` 스크린샷. 공기계 탭 접이식 **`🧪 가상화면 PoC (Shizuku)` 카드**에서 상태/권한·생성·스트림·앱 실행·해제 조작 |
+| 외부 에이전트 API (0.3.0) | 포트 8766(제어 겸용)·8767 에서 **HTTP API + WebSocket H.264 스트림** 동시 제공: `GET /status`(shizukuReady·virtualDisplays 포함), `GET /displays`, `POST /displays/create·destroy·launch·input·stream`, `GET /displays/screenshot?displayId=2`(raw JPEG 가능). WebSocket 제어 메시지에 **`displayId` 필드** 지원(다른 슬롯 가상화면으로 라우팅). 미니PC(u2/ADB)·하마뮤즈가 `adb forward`·Tailscale 로 각 displayId 에 동시에 붙어 작업 가능 |
+
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.2.3.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.3.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.3.0-poc.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.3.0-poc.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -84,15 +88,80 @@ curl http://192.168.55.84:8765/status   # → 권한·연결·스트리밍 상�
 `/status` 응답 예:
 
 ```json
-{"ok":true,"service":"pickle-mirror","version":"0.2.3","listening":true,"port":8765,"clients":1,
+{"ok":true,"service":"pickle-mirror","version":"0.3.0-poc","listening":true,"port":8765,"clients":1,
  "stream":{"mode":"h264","width":720,"height":1560,"fps":60,"bitrateKbps":6000,"info":"H.264 720x1560 · 60fps"},
  "capture":"MediaProjection(H.264)",
  "permissions":{"accessibility":true,"overlay":true,"batteryOptimizationIgnored":true,"projectionConsent":true},
- "viewerName":"서브폰"}
+ "viewerName":"서브폰",
+ "shizukuInstalled":true,"shizukuPermission":true,"shizukuReady":true,"shizukuUid":2000,
+ "virtualDisplays":[{"displayId":2,"slot":1,"channel":"vd1","name":"pickle-vd-1","width":720,"height":1280,"dpi":320,"orientation":"portrait","streaming":true,"port":8766,"clients":0,"streamInfo":"H.264 720x1280 · 60fps"}],
+ "virtualStreaming":true,"virtualPort":8766}
 ```
 
 - 화면을 켜고 잠금 해제를 시도한 뒤 약 **15초 유지**하고 자동으로 풀립니다(연결 없는 단발 호출 대응).
 - WebSocket 미러링과 같은 포트에서 동시에 동작합니다.
+
+
+## 4) 🧪 가상화면 PoC (Shizuku · v0.3.0-poc)
+
+물리 화면과 독립된 **가상화면(displayId 2, 3 …)** 을 Shizuku(shell UID 2000)로 만들어 H.264 로 보내고
+`displayId` 별로 앱 실행·터치·키·스크린샷을 할 수 있습니다. 자세한 설명과 예시는
+[RELEASE_NOTES_v0.3.0-poc.md](RELEASE_NOTES_v0.3.0-poc.md) 를 참고하세요.
+
+### 공기계 사전 세팅 (한 번)
+1. **Shizuku 앱 설치** (`moe.shizuku.manager`, Play 스토어 또는 공식 Release APK).
+2. **개발자 옵션** → `무선 디버깅` 켜기 → `무선 디버깅으로 페어링`(6자리 코드·IP:포트) → Shizuku 앱에서 페어링 후 `시작`.
+   (USB 케이블이 있으면 PC `adb` 연결 후 Shizuku 에서 `시작` 해도 됩니다.)
+3. pikle-mirror → `공기계 (송신)` 탭 → **`🧪 가상화면 PoC (Shizuku)`** 펼치기 → **[Shizuku 권한 허용]** → 허용.
+   상태가 `✓ Shizuku 준비됨 · shell UID 2000` 이면 준비 완료.
+4. **[＋ 가상화면 생성]** → 행의 **[▶ 앱 실행]**(기본 `com.android.settings`) → **[▶ 스트림 시작]**.
+5. **재부팅 후**: Shizuku 서비스가 꺼지므로 Shizuku 앱에서 다시 `시작` → 상태 `✓` 확인.
+   Wi-Fi 가 바뀌어도 무선 디버깅을 다시 켜야 할 수 있습니다.
+6. 가상화면은 **최대 2개** 권장(공기계 RAM 고려). 안 쓸 때는 **[■ 해제]** 또는 **[■ 가상화면 전체 끄기]**.
+
+### 메인폰 뷰어로 보기
+`메인폰 (보기)` 탭 → **[고급 설정] → 화면 채널** 에서 `공기계 화면 / 🧪 가상화면 1 / 🧪 가상화면 2` 선택.
+같은 공기계 주소의 8765(공기계 화면) / 8766(가상화면 1) / 8767(가상화면 2) 포트로 자동 연결됩니다.
+
+### 외부 에이전트 · 미니PC(u2/ADB) HTTP/WebSocket API
+가상화면 서비스가 켜져 있으면 **8766**(제어·API · 슬롯1 스트림)과 **8767**(슬롯2 스트림)에서
+HTTP API 와 WebSocket H.264 스트림을 함께 제공합니다. 메인 포트 8765 의 `GET /status` 에도 PoC 상태가 들어가고,
+8765 의 `GET /displays` 는 가상화면 서비스로 전달됩니다.
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /status` | 전체 상태 + `shizukuReady` · `virtualDisplays[]` · `virtualStreaming` · `virtualPort` |
+| `GET /displays` | 활성 가상화면 목록(`displayId`·`slot`·`channel`·크기/DPI/방향·`streaming`·`port`·`clients`·`wsUrls`) |
+| `POST /displays/create` | `{"width":720,"height":1280,"dpi":320}` → 가상화면 생성 (최대 2개, 빈 슬롯 배정) |
+| `POST /displays/destroy` | `{"displayId":2}` → 해제 |
+| `POST /displays/launch` | `{"displayId":2,"packageName":"com.android.settings"}` → 해당 displayId 에 앱 실행 |
+| `POST /displays/input` | `{"displayId":2,"type":"tap","x":0.5,"y":0.5}` · `swipe` · `key` (`"pixel":true` 면 px 좌표) |
+| `POST /displays/stream` | `{"displayId":2,"action":"start"}` / `"stop"` → H.264 스트림 시작·중지 |
+| `GET /displays/screenshot?displayId=2` | JSON(base64 JPEG) · `&raw=1` 이면 `image/jpeg` |
+
+```bash
+# 같은 Wi-Fi / Tailscale
+curl http://192.168.55.84:8766/displays
+curl -X POST http://192.168.55.84:8766/displays/create -d '{"width":720,"height":1280}'
+curl -X POST http://192.168.55.84:8766/displays/launch -d '{"displayId":2,"packageName":"com.android.settings"}'
+curl -o vd2.jpg "http://192.168.55.84:8766/displays/screenshot?displayId=2&raw=1"
+curl -X POST http://192.168.55.84:8766/displays/input -d '{"displayId":2,"type":"tap","x":0.5,"y":0.5}'
+
+# 미니PC 에서 USB ADB 로 붙을 때
+adb forward tcp:8766 tcp:8766
+curl http://127.0.0.1:8766/displays
+adb shell screencap -d 2 -p > vd2.png                 # 대안 화면 덤프
+adb shell uiautomator dump --display-id 2 /sdcard/vd2.xml
+
+# WebSocket 제어 메시지 (ws://<IP>:8766 ← 슬롯1 H.264 스트림)
+#   {"type":"tap","x":0.5,"y":0.5}                       이 슬롯의 가상화면
+#   {"type":"tap","displayId":3,"x":0.5,"y":0.5}         다른 displayId 로 라우팅
+#   {"type":"swipe","displayId":3,"x1":..,"y1":..,"x2":..,"y2":..,"duration":240}
+#   {"type":"key","displayId":3,"key":"back"} · {"type":"keyframe"} · {"type":"ping"}
+```
+
+- 실패 응답은 `{"ok":false,"error":"..."}` + 400/404/409/503 이며, Shizuku 준비 전 요청은 503과 원인을 돌려줍니다.
+- 화면 녹화 방지(`FLAG_SECURE`) 앱·일부 DRM 화면은 가상화면 캡처/스크린샷이 검게 나옵니다.
 
 ## 프로토콜 (직접 브리지를 만들 때)
 
@@ -142,11 +211,12 @@ GitHub Actions(`.github/workflows/build-apk.yml`)가 push 시 Debug/Release APK 
 ./gradlew assembleRelease                     # release APK (debug 키 서명)
 ```
 
-단위 테스트(`app/src/test`, 총 60개)는 Android 없이 도는 순수 Kotlin 검증입니다 — 바이너리 프레이밍/예전 JPEG 호환,
+단위 테스트(`app/src/test`, 총 125개)는 Android 없이 도는 순수 Kotlin 검증입니다 — 바이너리 프레이밍/예전 JPEG 호환,
 Annex-B SPS·PPS 분리와 SPS 해석(ffmpeg 로 만든 실제 SPS 벡터), fitCenter·레터박스 좌표 계산, 해상도 스케일 규칙,
 레이아웃 XML 안전성(`LayoutXmlSafetyTest`·`V022LayoutTest`), 권한 체크리스트 판정(`PermissionStatusTest`),
-기기 프로필 직렬화(`DeviceProfilesTest`), 재연결 백오프(`BackoffTest`), `GET /status` JSON(`StatusApiTest`)과
-실제 소켓 HTTP 응답(`MirrorWsServerHttpTest`).
+기기 프로필 직렬화(`DeviceProfilesTest`), 재연결 백오프(`BackoffTest`), `GET /status` JSON(`StatusApiTest`),
+실제 소켓 HTTP 응답(`MirrorWsServerHttpTest`), Shizuku 상태(`ShizukuStatusTest`), 가상화면 규칙·터치·채널(`VirtualDisplayTest`),
+가상화면 HTTP API 라우터(`DisplayApiTest`), v0.3.0 레이아웃(`V030LayoutTest`).
 
 ## 알려진 제약
 
@@ -157,3 +227,4 @@ Annex-B SPS·PPS 분리와 SPS 해석(ffmpeg 로 만든 실제 SPS 벡터), fitC
 - 텍스트 보내기는 공기계에서 **입력창에 포커스가 있을 때** 동작합니다(포커스가 없으면 클립보드 복사).
 - 암호화되지 않은 `ws://`·`http://` 통신입니다. 같은 기기/사설망(Tailscale·Wi-Fi)에서만 쓰세요.
 - 화면 녹화 방지(FLAG_SECURE) 앱은 캡처가 검게 나옵니다.
+- **가상화면 PoC(v0.3.0-poc)**: 공기계에 Shizuku 앱이 실행 중이어야 하며(재부팅 시 다시 시작 필요), OS·제조사에 따라 VirtualDisplay 플래그/입력 주입 폴백이 다르게 동작할 수 있습니다. 실기 검증이 필요한 1단계 PoC 입니다.

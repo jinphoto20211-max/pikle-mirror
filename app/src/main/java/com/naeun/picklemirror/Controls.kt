@@ -1,6 +1,7 @@
 package com.naeun.picklemirror
 
 import com.naeun.picklemirror.sender.SenderService
+import com.naeun.picklemirror.shizuku.VirtualDisplayService
 import com.naeun.picklemirror.viewer.OverlayService
 
 /**
@@ -18,6 +19,7 @@ object Controls {
 
     const val REQ_STOP_OVERLAY_NOTIF = 101
     const val REQ_STOP_SENDER_NOTIF = 102
+    const val REQ_STOP_VD_NOTIF = 103
 
     /** 미니창이 떠 있으면 빨간 '■ 미니창 끄기', 아니면 '▶ 미니창 띄우기' */
     fun viewerToggle(running: Boolean): QuickButton =
@@ -37,6 +39,11 @@ object Controls {
     /** 화면 송신(SenderService) 포그라운드 알림에 붙는 액션 — 알림창에서 원터치 중지 */
     fun senderNotificationActions(): List<NotifActionSpec> = listOf(
         NotifActionSpec(REQ_STOP_SENDER_NOTIF, "송신 중지", SenderService.ACTION_STOP)
+    )
+
+    /** v0.3.0-poc: 가상화면 서비스(VirtualDisplayService) 알림 액션 — 가상화면 모두 해제 후 종료 */
+    fun virtualNotificationActions(): List<NotifActionSpec> = listOf(
+        NotifActionSpec(REQ_STOP_VD_NOTIF, "가상화면 끄기", VirtualDisplayService.ACTION_STOP)
     )
 
     /** 첫 화면 한 줄 상태 요약: 미니창 · 송신 · 주소 프로필 · 투명도 */

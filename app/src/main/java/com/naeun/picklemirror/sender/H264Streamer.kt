@@ -25,14 +25,29 @@ import com.naeun.picklemirror.proto.Avc
  * - 새 뷰어에는 [requestSyncFrame] 으로 IDR 키프레임을 요청해 첫 화면이 바로 뜨게 한다.
  * - 화면 회전/해상도 변경은 [reconfigure] 로 **같은 VirtualDisplay** 를 유지한 채
  *   인코더만 새 크기로 갈아 끼운다 (MediaProjection 재사용 제한 회피).
+ *
+ * v0.3.0-poc: [projection] 대신 [externalDisplay] 를 주면 MediaProjection 없이
+ * Shizuku UserService(shell UID 2000)가 만든 가상화면에 인코더 입력 Surface 를 직결한다.
+ * 이때는 가상화면 소유권이 UserService 에 있으므로 stop() 은 surface 를 분리(detach)만 하고
+ * 가상화면 자체는 해제하지 않는다.
  */
 class H264Streamer(
-    private val projection: MediaProjection,
+    private val projection: MediaProjection?,
     private val displayName: String,
     private val dpi: Int,
     spec: Spec,
-    private val listener: Listener
+    private val listener: Listener,
+    private val externalDisplay: ExternalDisplay? = null,
+    private val externalDisplayId: Int = 0
 ) {
+
+    /** 외부(Shizuku shell)가 만든 가상화면에 인코더 Surface 를 붙이고 떼는 어댑터 */
+    interface ExternalDisplay {
+        /** 가상화면 크기를 맞추고 surface 를 붙인다. 반환값은 displayId */
+        fun attach(displayId: Int, surface: Surface, width: Int, height: Int, dpi: Int): Int
+        /** surface 분리(가상화면은 유지) */
+        fun detach(displayId: Int)
+    }
 
     companion object {
         private const val TAG = "PickleMirrorH264"
@@ -67,12 +82,18 @@ class H264Streamer(
     var config: ByteArray? = null
         private set
 
+    /** v0.3.0-poc: 마지막 실패 원인 (화면·로그에 상세 메시지로 보여 준다) */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     @Volatile
     private var running = false
 
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var virtualDisplay: VirtualDisplay? = null
+    private var displayId: Int = 0
     private var drainThread: Thread? = null
     private var callbackRegistered = false
 
@@ -102,6 +123,7 @@ class H264Streamer(
     @Synchronized
     fun start(): Boolean {
         if (running) return true
+        lastError = null
         return try {
             registerCallback()
             startCodec(spec)
@@ -112,10 +134,14 @@ class H264Streamer(
             true
         } catch (e: Throwable) {
             Log.e(TAG, "start failed", e)
+            lastError = describe(e)
             releaseAll()
             false
         }
     }
+
+    private fun describe(e: Throwable): String =
+        "${e.javaClass.simpleName}: ${e.message ?: "원인 불명"}"
 
     @Synchronized
     fun stop() {
@@ -140,8 +166,12 @@ class H264Streamer(
         config = null
         return try {
             startCodec(target)
+            val ext = externalDisplay
             val display = virtualDisplay
-            if (display != null) {
+            if (ext != null) {
+                val surface = inputSurface ?: throw IllegalStateException("인코더 서피스가 없습니다")
+                ext.attach(externalDisplayId, surface, target.width, target.height, dpi)
+            } else if (display != null) {
                 display.resize(target.width, target.height, dpi)
                 display.setSurface(inputSurface)
             } else {
@@ -153,6 +183,7 @@ class H264Streamer(
             true
         } catch (e: Throwable) {
             Log.e(TAG, "reconfigure failed", e)
+            lastError = describe(e)
             releaseAll()
             false
         }
@@ -186,8 +217,9 @@ class H264Streamer(
 
     private fun registerCallback() {
         if (callbackRegistered) return
+        val mp = projection ?: return
         try {
-            projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            mp.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
             callbackRegistered = true
         } catch (e: Exception) {
             Log.w(TAG, "registerCallback failed", e)
@@ -238,7 +270,13 @@ class H264Streamer(
 
     private fun createDisplay() {
         val surface = inputSurface ?: throw IllegalStateException("인코더 서피스가 없습니다")
-        virtualDisplay = projection.createVirtualDisplay(
+        val ext = externalDisplay
+        if (ext != null) {
+            displayId = ext.attach(externalDisplayId, surface, spec.width, spec.height, dpi)
+            return
+        }
+        val mp = projection ?: throw IllegalStateException("MediaProjection 이 없습니다")
+        virtualDisplay = mp.createVirtualDisplay(
             displayName,
             spec.width,
             spec.height,
@@ -371,16 +409,28 @@ class H264Streamer(
 
     private fun releaseAll() {
         releaseCodec()
-        try {
-            virtualDisplay?.release()
-        } catch (e: Exception) {
-            // 무시
+        val ext = externalDisplay
+        if (ext != null) {
+            if (externalDisplayId > 0) {
+                try {
+                    ext.detach(externalDisplayId)
+                } catch (e: Exception) {
+                    Log.w(TAG, "external detach failed", e)
+                }
+            }
+            displayId = 0
+        } else {
+            try {
+                virtualDisplay?.release()
+            } catch (e: Exception) {
+                // 무시
+            }
+            virtualDisplay = null
         }
-        virtualDisplay = null
         config = null
         if (callbackRegistered) {
             try {
-                projection.unregisterCallback(projectionCallback)
+                projection?.unregisterCallback(projectionCallback)
             } catch (e: Exception) {
                 // 무시
             }

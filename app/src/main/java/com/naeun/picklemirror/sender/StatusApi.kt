@@ -1,14 +1,18 @@
 package com.naeun.picklemirror.sender
 
+import com.naeun.picklemirror.shizuku.VirtualDisplayInfo
+
 /**
  * v0.2.2: `GET /status` 응답 JSON 생성 (순수 Kotlin — 단위 테스트 대상).
  *
  * 권한 · 연결 · 스트리밍 상태를 한 번에 돌려주는 경량 HTTP API.
  * 외부 에이전트가 curl 로 공기계 상태를 확인할 때 쓴다.
+ *
+ * v0.3.0-poc: Shizuku PoC 상태(`shizukuReady`, `virtualDisplays` 등)를 추가로 노출한다.
  */
 object StatusApi {
 
-    const val VERSION = "0.2.3"
+    const val VERSION = "0.3.0-poc"
 
     fun build(
         listening: Boolean,
@@ -25,7 +29,14 @@ object StatusApi {
         overlay: Boolean,
         batteryUnrestricted: Boolean,
         projectionConsent: Boolean,
-        viewerName: String
+        viewerName: String,
+        shizukuInstalled: Boolean = false,
+        shizukuPermission: Boolean = false,
+        shizukuReady: Boolean = false,
+        shizukuUid: Int = 0,
+        virtualDisplays: List<VirtualDisplayInfo> = emptyList(),
+        virtualStreaming: Boolean = false,
+        virtualPort: Int = 0
     ): String = buildString {
         append("{\"ok\":true")
         append(",\"service\":\"pickle-mirror\"")
@@ -49,6 +60,37 @@ object StatusApi {
         append(",\"projectionConsent\":").append(projectionConsent)
         append("}")
         append(",\"viewerName\":").append(jsonString(viewerName))
+        // ---- v0.3.0-poc: Shizuku 가상화면 PoC 상태 ----
+        append(",\"shizukuInstalled\":").append(shizukuInstalled)
+        append(",\"shizukuPermission\":").append(shizukuPermission)
+        append(",\"shizukuReady\":").append(shizukuReady)
+        append(",\"shizukuUid\":").append(shizukuUid)
+        append(",\"virtualDisplays\":[")
+        for ((i, d) in virtualDisplays.withIndex()) {
+            if (i > 0) append(",")
+            append(virtualDisplayJson(d))
+        }
+        append("]")
+        append(",\"virtualStreaming\":").append(virtualStreaming)
+        append(",\"virtualPort\":").append(virtualPort)
+        append("}")
+    }
+
+    /** 가상화면 한 개의 JSON (문서 순서 고정 — 테스트·에이전트 파싱 친화적) */
+    fun virtualDisplayJson(d: VirtualDisplayInfo): String = buildString {
+        append("{")
+        append("\"displayId\":").append(d.displayId)
+        append(",\"slot\":").append(d.slot)
+        append(",\"channel\":").append(jsonString(d.channel))
+        append(",\"name\":").append(jsonString(d.name))
+        append(",\"width\":").append(d.width)
+        append(",\"height\":").append(d.height)
+        append(",\"dpi\":").append(d.dpi)
+        append(",\"orientation\":").append(jsonString(d.orientation))
+        append(",\"streaming\":").append(d.streaming)
+        append(",\"port\":").append(d.port)
+        append(",\"clients\":").append(d.clients)
+        append(",\"streamInfo\":").append(jsonString(d.streamInfo))
         append("}")
     }
 

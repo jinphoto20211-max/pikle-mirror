@@ -20,6 +20,10 @@ import com.naeun.picklemirror.PermissionStatus
 import com.naeun.picklemirror.Prefs
 import com.naeun.picklemirror.proto.StreamSize
 import com.naeun.picklemirror.proto.WireProtocol
+import com.naeun.picklemirror.shizuku.DisplayApiRouter
+import com.naeun.picklemirror.shizuku.ShizukuBridge
+import com.naeun.picklemirror.shizuku.ShizukuStatus
+import com.naeun.picklemirror.shizuku.VirtualDisplayService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -171,6 +175,8 @@ class SenderService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         instance = this
+        // v0.3.0-poc: GET /status 에 Shizuku 가상화면 상태를 노출하기 위해 브릿지를 준비한다.
+        ShizukuBridge.init(this)
         Notifs.ensureChannel(this, Notifs.CHANNEL_SENDER, "피클 미러 송신")
         startForegroundInternal(dataSync = true, withProjection = false)
     }
@@ -259,7 +265,29 @@ class SenderService : Service() {
             onConnected = { client -> onViewerConnected(client) },
             onText = { text -> handleCommand(text) },
             onWake = { reason -> wakeFromHttp(reason) },
-            statusProvider = { buildStatusJson() }
+            statusProvider = { buildStatusJson() },
+            // v0.3.0-poc: 메인 포트(8765)로도 GET /displays 와 /displays/* 를 쓸 수 있게 가상화면 서비스로 넘긴다.
+            httpHandler = { req ->
+                if (req.path == "/displays" || req.path.startsWith("/displays/")) {
+                    val vd = VirtualDisplayService.instance
+                    if (vd != null) {
+                        DisplayApiRouter.route(req, vd)
+                    } else if (req.method.equals("GET", ignoreCase = true) && req.path == "/displays") {
+                        HttpResponse.json(
+                            200,
+                            "{\"ok\":true,\"displays\":[],\"shizukuReady\":false,\"controlPort\":${prefs.vdPort}," +
+                                "\"note\":\"가상화면 서비스가 꺼져 있어요 — 공기계 탭 [🧪 가상화면 PoC]에서 시작하세요\"}"
+                        )
+                    } else {
+                        HttpResponse.json(
+                            503,
+                            DisplayApiRouter.errorJson("가상화면 서비스가 꺼져 있어요 — 공기계 탭 [🧪 가상화면 PoC]에서 시작하세요")
+                        )
+                    }
+                } else {
+                    null
+                }
+            }
         ).also { it.start() }
 
         isRunning = true
@@ -323,6 +351,8 @@ class SenderService : Service() {
         } catch (e: Exception) {
             false
         }
+        val sh = ShizukuBridge.snapshot()
+        val vdInfos = VirtualDisplayService.snapshotDisplays()
         return StatusApi.build(
             listening = isRunning,
             port = prefs.port,
@@ -338,7 +368,14 @@ class SenderService : Service() {
             overlay = overlayAllowed,
             batteryUnrestricted = batteryFree,
             projectionConsent = projectionActive,
-            viewerName = prefs.viewerName
+            viewerName = prefs.viewerName,
+            shizukuInstalled = sh.installed,
+            shizukuPermission = sh.permissionGranted,
+            shizukuReady = ShizukuStatus.isReady(sh),
+            shizukuUid = sh.uid,
+            virtualDisplays = vdInfos,
+            virtualStreaming = vdInfos.any { it.streaming },
+            virtualPort = prefs.vdPort
         )
     }
 
@@ -684,6 +721,19 @@ class SenderService : Service() {
         val type = obj.optString("type").ifBlank { obj.optString("action") }
         val acc = MirrorAccessibilityService.instance
         val (sw, sh) = screenSize()
+
+        // v0.3.0-poc: displayId 가 지정된 터치/키는 가상화면으로 전달한다 (여러 displayId 동시 제어).
+        val targetDisplayId = obj.optInt("displayId", 0)
+        if (targetDisplayId > 0 && type in setOf("tap", "swipe", "scroll", "key", "text")) {
+            val vd = VirtualDisplayService.instance
+            if (vd == null) {
+                sendStatus("가상화면 #$targetDisplayId 서비스가 꺼져 있어요")
+            } else {
+                val r = vd.routeInput(obj)
+                if (!r.ok) sendStatus("가상화면 #$targetDisplayId 입력 실패: ${r.json.take(200)}")
+            }
+            return
+        }
 
         when (type) {
             "wake" -> wakeDevice("command")

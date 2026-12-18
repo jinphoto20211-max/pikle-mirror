@@ -11,6 +11,7 @@ import com.naeun.picklemirror.Images
 import com.naeun.picklemirror.Prefs
 import com.naeun.picklemirror.proto.Avc
 import com.naeun.picklemirror.proto.WireProtocol
+import com.naeun.picklemirror.shizuku.ChannelEndpoint
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -138,7 +139,12 @@ class WsLink(private val prefs: Prefs) : Link {
             Prefs.PROFILE_AUTO -> listOf(home, ext)
             else -> listOf(home)
         }
-        return list.filter { it.isNotEmpty() }
+        val filtered = list.filter { it.isNotEmpty() }
+        // v0.3.0-poc: 뷰어 화면 채널이 가상화면이면 같은 호스트의 가상화면 스트림 포트(vdPort·vdPort+1)로 연결한다.
+        val channel = ChannelEndpoint.normalizeChannel(prefs.viewerChannel)
+        if (!ChannelEndpoint.isVirtual(channel)) return filtered
+        val port = ChannelEndpoint.portForChannel(channel, prefs.port, prefs.vdPort)
+        return filtered.map { ChannelEndpoint.withPort(it, port) }
     }
 
     private fun openNext() {

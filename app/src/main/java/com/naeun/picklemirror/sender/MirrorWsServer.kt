@@ -31,6 +31,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *  - `GET /health` → 상태 확인 {"ok":true,...}
  *  - `GET /status` → v0.2.2: 권한·연결·스트리밍 상태 JSON ([statusProvider] 가 만들어 준다)
  *  - `GET /`       → {"ok":true}
+ *
+ * v0.3.0-poc: [httpHandler] 를 주면 GET/POST 본문·쿼리·헤더를 파싱해 먼저 넘긴다(가상화면 HTTP API).
+ * 처리하지 않으면(null) 위 기존 엔드포인트로 넘어간다.
  */
 class MirrorWsServer(
     private val port: Int,
@@ -38,7 +41,9 @@ class MirrorWsServer(
     private val onConnected: (Client) -> Unit,
     private val onText: (String) -> Unit,
     private val onWake: (String) -> Unit = {},
-    private val statusProvider: (() -> String)? = null
+    private val statusProvider: (() -> String)? = null,
+    private val httpHandler: ((HttpRequest) -> HttpResponse?)? = null,
+    private val onListenError: ((String) -> Unit)? = null
 ) {
 
     companion object {
@@ -48,6 +53,9 @@ class MirrorWsServer(
         /** 접속 1명이 이 시간 이상 막히면 키프레임 전까지 일반 프레임을 건너뛴다 */
         private const val SLOW_CLIENT_MS = 150L
         private const val SLOW_CLIENT_SKIP_MS = 1200L
+
+        /** v0.3.0-poc: HTTP POST 본문 최대 크기 */
+        private const val MAX_HTTP_BODY = 256 * 1024
     }
 
     /**
@@ -185,6 +193,11 @@ class MirrorWsServer(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "server start failed on port $port", e)
+                try {
+                    onListenError?.invoke(e.javaClass.simpleName + ": " + (e.message ?: "bind failed"))
+                } catch (ignored: Exception) {
+                    // 무시
+                }
             }
         }.apply {
             isDaemon = true
@@ -256,10 +269,26 @@ class MirrorWsServer(
             }
             // 업그레이드 요청이 아니면 단발 HTTP 로 응답하고 소켓을 닫는다.
             if (!isWebSocketUpgrade(request)) {
-                handleHttp(output, request.lineSequence().firstOrNull().orEmpty())
+                val head = parseHttpHead(request)
+                val contentLength = head.headers["content-length"]?.trim()?.toIntOrNull() ?: 0
+                if (contentLength > MAX_HTTP_BODY) {
+                    writeHttp(output, HttpResponse.json(413, "{\"ok\":false,\"error\":\"body too large\"}"))
+                    socket.close()
+                    return
+                }
+                val bodyBytes = if (contentLength > 0) readBody(input, contentLength) else ByteArray(0)
+                val httpReq = HttpRequest(
+                    method = head.method,
+                    path = head.path,
+                    query = HttpParse.parseQuery(head.query),
+                    headers = head.headers,
+                    body = String(bodyBytes, Charsets.UTF_8)
+                )
+                handleHttp(output, httpReq)
                 socket.close()
                 return
             }
+            socket.soTimeout = 0
             val key = request.lineSequence()
                 .firstOrNull { it.lowercase().startsWith("sec-websocket-key:") }
                 ?.substringAfter(":")?.trim()
@@ -318,52 +347,107 @@ class MirrorWsServer(
         return upgrade && key
     }
 
+    // ------------------------------------------------------------ HTTP 파싱 (v0.3.0-poc 확장)
+
+    private class HttpHead(
+        val method: String,
+        val path: String,
+        val query: String,
+        val headers: Map<String, String>
+    )
+
+    private fun parseHttpHead(request: String): HttpHead {
+        val lines = request.split("\r\n")
+        val first = lines.firstOrNull().orEmpty().trim().split(" ")
+        val method = first.getOrNull(0)?.uppercase().orEmpty()
+        val rawPath = first.getOrNull(1).orEmpty()
+        val path = rawPath.substringBefore('?').substringBefore('#').ifBlank { "/" }
+        val query = rawPath.substringAfter('?', "").substringBefore('#')
+        val headers = LinkedHashMap<String, String>()
+        for (line in lines.drop(1)) {
+            if (line.isEmpty()) continue
+            val i = line.indexOf(':')
+            if (i > 0) {
+                headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
+            }
+        }
+        return HttpHead(method, path, query, headers)
+    }
+
+    private fun readBody(input: InputStream, length: Int): ByteArray {
+        val buf = ByteArray(length)
+        var read = 0
+        try {
+            while (read < length) {
+                val n = input.read(buf, read, length - read)
+                if (n <= 0) break
+                read += n
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "http body read failed: ${e.message}")
+        }
+        return if (read == length) buf else buf.copyOf(read)
+    }
+
     /**
-     * 단발 HTTP 요청 처리. `GET /wake` 는 화면 깨우기·잠금 해제를 실행한 뒤 결과를 돌려준다.
+     * 단발 HTTP 요청 처리. [httpHandler] 가 먼저 처리하고, null 이면 기존 엔드포인트로 넘긴다.
+     * `GET /wake` 는 화면 깨우기·잠금 해제를 실행한 뒤 결과를 돌려준다.
      * 응답이 끝나면 호출한 쪽이 소켓을 닫는다.
      */
-    private fun handleHttp(output: OutputStream, requestLine: String) {
-        val parts = requestLine.trim().split(" ")
-        val method = parts.getOrNull(0)?.uppercase().orEmpty()
-        val rawPath = parts.getOrNull(1).orEmpty()
-        val path = rawPath.substringBefore('?').substringBefore('#').ifBlank { "/" }
+    private fun handleHttp(output: OutputStream, req: HttpRequest) {
+        val custom: HttpResponse? = try {
+            httpHandler?.invoke(req)
+        } catch (e: Exception) {
+            Log.w(TAG, "httpHandler failed", e)
+            HttpResponse.json(500, "{\"ok\":false,\"error\":\"internal error\"}")
+        }
+        val response = custom ?: legacyHttp(req)
+        writeHttp(output, response, headOnly = req.method.equals("HEAD", ignoreCase = true))
+        Log.i(TAG, "http ${req.method} ${req.path} -> ${response.status}")
+    }
 
-        val (code, reason, body) = when {
-            method != "GET" && method != "HEAD" ->
-                Triple(405, "Method Not Allowed", "{\"ok\":false,\"error\":\"use GET\"}")
-            path == "/wake" -> {
+    private fun legacyHttp(req: HttpRequest): HttpResponse {
+        val method = req.method.uppercase()
+        if (method != "GET" && method != "HEAD") {
+            return HttpResponse.json(405, "{\"ok\":false,\"error\":\"use GET\"}")
+        }
+        return when (req.path) {
+            "/wake" -> {
                 try {
                     onWake("http")
                 } catch (e: Exception) {
                     Log.w(TAG, "http wake failed", e)
                 }
-                Triple(200, "OK", "{\"ok\":true,\"msg\":\"woken\"}")
+                HttpResponse.json(200, "{\"ok\":true,\"msg\":\"woken\"}")
             }
-            path == "/health" ->
-                Triple(200, "OK", "{\"ok\":true,\"listening\":true,\"clients\":${clients.size}}")
-            path == "/status" ->
-                Triple(200, "OK", buildStatusJson())
-            path == "/" ->
-                Triple(200, "OK", "{\"ok\":true,\"service\":\"pickle-mirror\"}")
+            "/health" ->
+                HttpResponse.json(200, "{\"ok\":true,\"listening\":true,\"clients\":${clients.size}}")
+            "/status" ->
+                HttpResponse.json(200, buildStatusJson())
+            "/" ->
+                HttpResponse.json(200, "{\"ok\":true,\"service\":\"pickle-mirror\"}")
             else ->
-                Triple(404, "Not Found", "{\"ok\":false,\"error\":\"not found\"}")
+                HttpResponse.json(404, "{\"ok\":false,\"error\":\"not found\"}")
         }
+    }
 
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        val head = "HTTP/1.1 $code $reason\r\n" +
-            "Content-Type: application/json; charset=utf-8\r\n" +
+    private fun writeHttp(output: OutputStream, resp: HttpResponse, headOnly: Boolean = false) {
+        val bytes = resp.body
+        val head = "HTTP/1.1 ${resp.status} ${resp.reason}\r\n" +
+            "Content-Type: ${resp.contentType}\r\n" +
             "Content-Length: ${bytes.size}\r\n" +
             "Cache-Control: no-store\r\n" +
             "Access-Control-Allow-Origin: *\r\n" +
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+            "Access-Control-Allow-Headers: Content-Type\r\n" +
             "Connection: close\r\n\r\n"
         try {
             output.write(head.toByteArray(Charsets.UTF_8))
-            if (method != "HEAD") output.write(bytes)
+            if (!headOnly && bytes.isNotEmpty()) output.write(bytes)
             output.flush()
         } catch (e: Exception) {
             Log.d(TAG, "http response failed: ${e.message}")
         }
-        Log.i(TAG, "http $method $path -> $code")
     }
 
     /** `/status` 본문 — [statusProvider] 가 없거나 실패하면 최소 상태만 돌려준다. */

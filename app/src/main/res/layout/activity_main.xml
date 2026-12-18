@@ -29,7 +29,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="메인폰 미니창 · v0.2.3"
+                android:text="메인폰 미니창 · v0.3.0-poc"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -556,6 +556,51 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:text="화면 채널 (뷰어가 볼 대상 · 가상화면은 Shizuku PoC)"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <RadioGroup
+                    android:id="@+id/groupChannel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/radioChannelMain"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="36dp"
+                        android:text="공기계 화면"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/radioChannelVd1"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="36dp"
+                        android:text="🧪 가상화면 1"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/radioChannelVd2"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="36dp"
+                        android:text="🧪 가상화면 2"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:text="🏠 집 (WiFi) 주소"
                     android:textColor="@color/text_dim"
                     android:textSize="11sp" />
@@ -796,6 +841,198 @@
                 android:text="📱 공기계 화면 회전: 자동 회전"
                 android:textColor="@color/accent"
                 android:textSize="12sp" />
+
+            <!-- v0.3.0-poc: Shizuku 단독형 가상화면 PoC 카드 (접이식) -->
+            <LinearLayout
+                android:id="@+id/vdCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_inputbox"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <TextView
+                    android:id="@+id/vdHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_input"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="🧪 가상화면 PoC (Shizuku) ▾"
+                    android:textColor="@color/accent"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/vdBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/textVdShizukuStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="○ Shizuku 상태 확인 중"
+                        android:textColor="@color/text_dim"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnVdShizukuPermission"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Shizuku 권한 허용"
+                            android:textColor="@color/accent"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnVdShizukuReconnect"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Shizuku 연결 확인"
+                            android:textColor="@color/accent"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="가상화면 크기 (px · 최대 2개 = 2 슬롯 · 물리 화면과 독립)"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/inputVdWidth"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:hint="720"
+                            android:inputType="number"
+                            android:textColor="@color/text"
+                            android:textSize="14sp" />
+
+                        <EditText
+                            android:id="@+id/inputVdHeight"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:hint="1280"
+                            android:inputType="number"
+                            android:textColor="@color/text"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/textVdApiStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="가상화면 API ○ 꺼짐"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnVdCreate"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1.2"
+                            android:background="@drawable/bg_input"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="＋ 가상화면 생성"
+                            android:textColor="@color/accent"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnVdApiStop"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_danger"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="■ 가상화면 전체 끄기"
+                            android:textColor="@color/on_danger"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/vdListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="테스트 앱 패키지 (실행 버튼은 표시된 가상화면에 앱을 띄웁니다)"
+                        android:textColor="@color/text_dim"
+                        android:textSize="11sp" />
+
+                    <EditText
+                        android:id="@+id/inputVdPackage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="com.android.settings"
+                        android:inputType="text"
+                        android:textColor="@color/text"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/textVdAddresses"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textColor="@color/accent"
+                        android:textIsSelectable="true"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="※ 공기계에서 Shizuku 앱 설치 → 무선 디버깅(또는 USB ADB)로 Shizuku 시작 → 위 [Shizuku 권한 허용]을 누르면 준비됩니다. 메인폰 뷰어의 [고급 설정] → 화면 채널에서 🧪 가상화면 1·2를 고르면 이 가상화면 스트림을 미니창으로 보고 터치할 수 있어요. 외부 에이전트·미니PC 는 같은 포트의 HTTP API /displays 를 쓰면 됩니다."
+                        android:textColor="@color/text_dim"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/btnToggleSenderAdvanced"

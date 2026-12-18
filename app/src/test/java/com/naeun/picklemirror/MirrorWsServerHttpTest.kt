@@ -1,6 +1,9 @@
 package com.naeun.picklemirror
 
+import com.naeun.picklemirror.sender.HttpRequest
+import com.naeun.picklemirror.sender.HttpResponse
 import com.naeun.picklemirror.sender.MirrorWsServer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
@@ -18,7 +21,8 @@ class MirrorWsServerHttpTest {
     private fun startServer(
         port: Int,
         statusProvider: (() -> String)? = null,
-        wakeCount: IntArray? = null
+        wakeCount: IntArray? = null,
+        httpHandler: ((HttpRequest) -> HttpResponse?)? = null
     ): MirrorWsServer {
         val server = MirrorWsServer(
             port = port,
@@ -26,7 +30,8 @@ class MirrorWsServerHttpTest {
             onConnected = {},
             onText = {},
             onWake = { wakeCount?.set(0, (wakeCount[0]) + 1) },
-            statusProvider = statusProvider
+            statusProvider = statusProvider,
+            httpHandler = httpHandler
         )
         server.start()
         // accept 스레드가 포트를 바인딩할 때까지 잠깐 기다린다
@@ -137,6 +142,52 @@ class MirrorWsServerHttpTest {
             val response = get(port, "/status?pretty=1")
             assertTrue(response.startsWith("HTTP/1.1 200 OK"))
             assertTrue(response.contains("""{"ok":true,"probe":"q"}"""))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun httpHandlerReceivesPostBodyQueryAndCanFallBackToLegacy() {
+        val port = freePort()
+        val seen = mutableListOf<HttpRequest>()
+        val server = startServer(port, wakeCount = null, httpHandler = { req ->
+            seen += req
+            when (req.path) {
+                "/displays/create" -> {
+                    if (req.method != "POST") HttpResponse.json(405, "{\"ok\":false,\"error\":\"use POST\"}")
+                    else HttpResponse.json(200, "{\"ok\":true,\"echo\":" + req.body + ",\"q\":\"" + req.query["x"] + "\"}")
+                }
+                "/displays/screenshot" ->
+                    HttpResponse.raw(200, byteArrayOf(9, 8, 7), "image/jpeg")
+                else -> null
+            }
+        })
+        try {
+            val body = "{\"width\":720}"
+            val post = request(
+                port,
+                "POST /displays/create?x=1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n" +
+                    "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n" + body
+            )
+            assertTrue("POST 응답:\n$post", post.startsWith("HTTP/1.1 200 OK"))
+            assertTrue("본문이 그대로 전달돼야 한다:\n$post", post.contains(body))
+            assertTrue("쿼리 파싱", post.contains("\"q\":\"1\""))
+            assertTrue("CORS 헤더", post.contains("Access-Control-Allow-Origin: *"))
+            val saved = seen.first { it.path == "/displays/create" }
+            assertEquals("POST", saved.method)
+            assertEquals("1", saved.query["x"])
+            assertEquals("application/json", saved.header("Content-Type"))
+
+            val shot = get(port, "/displays/screenshot?displayId=2")
+            assertTrue(shot.startsWith("HTTP/1.1 200 OK"))
+            assertTrue("raw 응답 Content-Type", shot.contains("Content-Type: image/jpeg"))
+            assertTrue(seen.any { it.path == "/displays/screenshot" && it.query["displayId"] == "2" })
+
+            // handler 가 null 을 준 경로는 기존 /health 처리로 넘어간다
+            val health = get(port, "/health")
+            assertTrue(health.startsWith("HTTP/1.1 200 OK"))
+            assertTrue(health.contains("\"listening\":true"))
         } finally {
             server.stop()
         }

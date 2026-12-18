@@ -11,8 +11,8 @@ android {
         applicationId "com.naeun.picklemirror"
         minSdk 26
         targetSdk 34
-        versionCode 10
-        versionName "0.2.3"
+        versionCode 11
+        versionName "0.3.0-poc"
     }
 
     buildTypes {
@@ -31,6 +31,10 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    buildFeatures {
+        // v0.3.0-poc: Shizuku UserService AIDL (IUserService.aidl)
+        aidl true
+    }
     testOptions {
         unitTests {
             // 순수 Kotlin 테스트만 쓰지만, android.util.Log 등이 섞여도 JVM 에서 돌도록 기본값을 돌려준다.
@@ -45,6 +49,11 @@ dependencies {
     implementation 'com.google.android.material:material:1.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // v0.3.0-poc: Shizuku API + ContentProvider (shell UID 2000 UserService)
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
 
     testImplementation 'junit:junit:4.13.2'
+    // 순수 Kotlin 단위 테스트에서도 org.json 을 실제 구현으로 쓰기 위해
+    testImplementation 'org.json:json:20231013'
 }

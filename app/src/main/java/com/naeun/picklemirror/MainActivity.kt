@@ -26,6 +26,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.naeun.picklemirror.sender.MirrorAccessibilityService
 import com.naeun.picklemirror.sender.SenderService
+import com.naeun.picklemirror.shizuku.ChannelEndpoint
+import com.naeun.picklemirror.shizuku.ShizukuBridge
+import com.naeun.picklemirror.shizuku.ShizukuStatus
+import com.naeun.picklemirror.shizuku.VirtualDisplayInfo
+import com.naeun.picklemirror.shizuku.VirtualDisplayService
+import com.naeun.picklemirror.shizuku.VirtualDisplaySpec
 import com.naeun.picklemirror.viewer.OverlayService
 
 class MainActivity : AppCompatActivity() {
@@ -94,6 +100,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleHelp: TextView
     private lateinit var helpBody: View
     private lateinit var btnSenderRotate: TextView
+
+    // ---- v0.3.0-poc: Shizuku 가상화면 PoC ----
+    private lateinit var vdHeader: TextView
+    private lateinit var vdBody: View
+    private lateinit var textVdShizukuStatus: TextView
+    private lateinit var btnVdShizukuPermission: TextView
+    private lateinit var btnVdShizukuReconnect: TextView
+    private lateinit var inputVdWidth: EditText
+    private lateinit var inputVdHeight: EditText
+    private lateinit var inputVdPackage: EditText
+    private lateinit var btnVdCreate: TextView
+    private lateinit var btnVdApiStop: TextView
+    private lateinit var vdListContainer: LinearLayout
+    private lateinit var textVdApiStatus: TextView
+    private lateinit var textVdAddresses: TextView
+    private lateinit var radioChannelMain: RadioButton
+    private lateinit var radioChannelVd1: RadioButton
+    private lateinit var radioChannelVd2: RadioButton
+    private var lastVdSignature: String = "__init__"
+    private val shizukuListener: () -> Unit = { handler.post { refreshVdUi() } }
 
     /** 체크리스트 강제 펼침 여부(모두 허용일 때만 의미 있음) */
     private var checklistUserExpanded = false
@@ -194,6 +220,24 @@ class MainActivity : AppCompatActivity() {
         helpBody = findViewById(R.id.helpBody)
         btnSenderRotate = findViewById(R.id.btnSenderRotate)
 
+        // v0.3.0-poc: Shizuku 가상화면 PoC
+        vdHeader = findViewById(R.id.vdHeader)
+        vdBody = findViewById(R.id.vdBody)
+        textVdShizukuStatus = findViewById(R.id.textVdShizukuStatus)
+        btnVdShizukuPermission = findViewById(R.id.btnVdShizukuPermission)
+        btnVdShizukuReconnect = findViewById(R.id.btnVdShizukuReconnect)
+        inputVdWidth = findViewById(R.id.inputVdWidth)
+        inputVdHeight = findViewById(R.id.inputVdHeight)
+        inputVdPackage = findViewById(R.id.inputVdPackage)
+        btnVdCreate = findViewById(R.id.btnVdCreate)
+        btnVdApiStop = findViewById(R.id.btnVdApiStop)
+        vdListContainer = findViewById(R.id.vdListContainer)
+        textVdApiStatus = findViewById(R.id.textVdApiStatus)
+        textVdAddresses = findViewById(R.id.textVdAddresses)
+        radioChannelMain = findViewById(R.id.radioChannelMain)
+        radioChannelVd1 = findViewById(R.id.radioChannelVd1)
+        radioChannelVd2 = findViewById(R.id.radioChannelVd2)
+
         findViewById<TextView>(R.id.textHelp).text = helpText()
 
         tabViewer.setOnClickListener { selectTab(viewer = true) }
@@ -225,6 +269,24 @@ class MainActivity : AppCompatActivity() {
             toggleSection(helpBody, btnToggleHelp, "사용법 보기")
         }
         btnSenderRotate.setOnClickListener { cycleSenderRotation() }
+
+        // v0.3.0-poc: 가상화면 PoC 카드
+        vdHeader.setOnClickListener {
+            toggleSection(vdBody, vdHeader, "🧪 가상화면 PoC (Shizuku)")
+        }
+        btnVdShizukuPermission.setOnClickListener { onShizukuActionClick() }
+        btnVdShizukuReconnect.setOnClickListener {
+            ShizukuBridge.refresh()
+            val snap = ShizukuBridge.snapshot()
+            toast(ShizukuStatus.shortStatus(snap))
+        }
+        btnVdCreate.setOnClickListener { sendVdAction(VirtualDisplayService.ACTION_CREATE) }
+        btnVdApiStop.setOnClickListener { sendVdAction(VirtualDisplayService.ACTION_STOP) }
+        radioChannelMain.setOnClickListener { switchViewerChannel(Prefs.CHANNEL_MAIN) }
+        radioChannelVd1.setOnClickListener { switchViewerChannel(Prefs.CHANNEL_VD1) }
+        radioChannelVd2.setOnClickListener { switchViewerChannel(Prefs.CHANNEL_VD2) }
+        ShizukuBridge.init(this)
+        ShizukuBridge.addListener(shizukuListener)
 
         findViewById<Button>(R.id.btnOverlayPermission).setOnClickListener { requestOverlayPermission() }
         findViewById<Button>(R.id.btnStartViewer).setOnClickListener { startViewer() }
@@ -282,6 +344,8 @@ class MainActivity : AppCompatActivity() {
         refreshChecklist()
         renderProfileChips()
         renderSenderRotation()
+        ShizukuBridge.refresh()
+        refreshVdUi()
         // 시스템 설정 변경이 허용됐으면 고정해 둔 회전을 다시 적용한다
         if (prefs.senderRotation != SenderRotation.AUTO && canWriteSystemSettings()) {
             applySenderRotation(quiet = true)
@@ -293,6 +357,11 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(statusTicker)
         savePrefs()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        ShizukuBridge.removeListener(shizukuListener)
+        super.onDestroy()
     }
 
     // ------------------------------------------------------------ UI
@@ -347,6 +416,15 @@ class MainActivity : AppCompatActivity() {
         inputStreamFps.setText(prefs.streamFps.toString())
         inputStreamWidth.setText(prefs.streamMaxWidth.toString())
         inputStreamBitrate.setText(prefs.streamBitrateKbps.toString())
+        // v0.3.0-poc: 가상화면 PoC 설정
+        inputVdWidth.setText(prefs.vdWidth.toString())
+        inputVdHeight.setText(prefs.vdHeight.toString())
+        inputVdPackage.setText(prefs.vdPackage)
+        when (prefs.viewerChannel) {
+            Prefs.CHANNEL_VD1 -> radioChannelVd1.isChecked = true
+            Prefs.CHANNEL_VD2 -> radioChannelVd2.isChecked = true
+            else -> radioChannelMain.isChecked = true
+        }
         syncAlpha()
         renderProfileChips()
     }
@@ -585,6 +663,15 @@ class MainActivity : AppCompatActivity() {
         inputStreamFps.text.toString().toIntOrNull()?.let { prefs.streamFps = it }
         inputStreamWidth.text.toString().toIntOrNull()?.let { prefs.streamMaxWidth = it }
         inputStreamBitrate.text.toString().toIntOrNull()?.let { prefs.streamBitrateKbps = it }
+        // v0.3.0-poc: 가상화면 PoC 설정 저장
+        inputVdWidth.text.toString().toIntOrNull()?.let { prefs.vdWidth = it }
+        inputVdHeight.text.toString().toIntOrNull()?.let { prefs.vdHeight = it }
+        inputVdPackage.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.vdPackage = it }
+        prefs.viewerChannel = when {
+            radioChannelVd1.isChecked -> Prefs.CHANNEL_VD1
+            radioChannelVd2.isChecked -> Prefs.CHANNEL_VD2
+            else -> Prefs.CHANNEL_MAIN
+        }
         // 지금 편집 중인 이름·주소를 활성 기기 프로필에 함께 저장
         prefs.syncActiveDeviceProfile()
     }
@@ -637,6 +724,209 @@ class MainActivity : AppCompatActivity() {
 
         // 권한 체크리스트도 같이 갱신 (설정 화면에서 돌아오면 바로 반영)
         refreshChecklist()
+        refreshVdUi()
+    }
+
+    // ------------------------------------------------------------ v0.3.0-poc 가상화면 PoC UI
+
+    /** Shizuku 상태 버튼: 다음 행동에 맞춰 안내·권한 요청·앱 열기 */
+    private fun onShizukuActionClick() {
+        val snap = ShizukuBridge.snapshot()
+        when (ShizukuStatus.nextAction(snap)) {
+            ShizukuStatus.NextAction.INSTALL_SHIZUKU -> {
+                toast("Shizuku 앱을 먼저 설치해 주세요 (Play 스토어 또는 github.com/RikkaApps/Shizuku releases)")
+            }
+            ShizukuStatus.NextAction.START_SHIZUKU -> {
+                toast("Shizuku 앱을 열어 '시작'을 누른 뒤 이 화면으로 돌아와 주세요")
+                try {
+                    packageManager.getLaunchIntentForPackage(ShizukuStatus.MANAGER_PACKAGE)
+                        ?.let { startActivity(it) }
+                } catch (e: Exception) {
+                    // 무시
+                }
+            }
+            ShizukuStatus.NextAction.REQUEST_PERMISSION -> {
+                if (!ShizukuBridge.requestPermission()) {
+                    toast("Shizuku 서비스가 아직 준비되지 않았어요 — Shizuku 앱을 먼저 실행해 주세요")
+                } else {
+                    toast("Shizuku 권한 허용 창을 띄웠어요")
+                }
+            }
+            ShizukuStatus.NextAction.CONNECT_SERVICE -> {
+                ShizukuBridge.ensureBound()
+                toast("Shizuku UserService 연결 중…")
+            }
+            ShizukuStatus.NextAction.READY -> {
+                toast("Shizuku 준비 완료 · shell UID ${if (snap.uid > 0) snap.uid else ShizukuStatus.SHELL_UID}")
+            }
+        }
+    }
+
+    /** 뷰어 화면 채널 전환 — 떠 있는 미니창은 새 채널 포트로 바로 재연결 */
+    private fun switchViewerChannel(channel: String) {
+        prefs.viewerChannel = channel
+        restartOverlayIfRunning()
+        toast("뷰어 화면 채널: ${ChannelEndpoint.label(channel)}")
+    }
+
+    private var vdRetryCount = 0
+
+    /** 가상화면 서비스로 명령 전달 */
+    private fun sendVdAction(action: String, displayId: Int = 0, pkg: String? = null) {
+        if (action == VirtualDisplayService.ACTION_LAUNCH && pkg.isNullOrBlank()) {
+            toast("실행할 패키지명을 입력해 주세요 (예: com.android.settings)")
+            return
+        }
+        // Shizuku 권한은 있는데 UserService 연결이 아직 안 된 순간이면 잠시 뒤 한 번 더 시도한다.
+        if (action == VirtualDisplayService.ACTION_CREATE || action == VirtualDisplayService.ACTION_STREAM_START) {
+            val snap = ShizukuBridge.snapshot()
+            if (!ShizukuStatus.isReady(snap) && snap.binderAlive && snap.permissionGranted && vdRetryCount < 2) {
+                vdRetryCount += 1
+                ShizukuBridge.refresh()
+                handler.postDelayed({ sendVdAction(action, displayId, pkg) }, 1200)
+                return
+            }
+        }
+        vdRetryCount = 0
+        val intent = Intent(this, VirtualDisplayService::class.java).apply {
+            this.action = action
+            putExtra(VirtualDisplayService.EXTRA_DISPLAY_ID, displayId)
+            if (pkg != null) putExtra(VirtualDisplayService.EXTRA_PACKAGE, pkg.trim())
+            putExtra(VirtualDisplayService.EXTRA_WIDTH, inputVdWidth.text.toString().toIntOrNull() ?: VirtualDisplaySpec.DEFAULT_WIDTH)
+            putExtra(VirtualDisplayService.EXTRA_HEIGHT, inputVdHeight.text.toString().toIntOrNull() ?: VirtualDisplaySpec.DEFAULT_HEIGHT)
+            putExtra(VirtualDisplayService.EXTRA_DPI, resources.displayMetrics.densityDpi)
+        }
+        try {
+            if (action == VirtualDisplayService.ACTION_STREAM_STOP ||
+                action == VirtualDisplayService.ACTION_RELEASE ||
+                action == VirtualDisplayService.ACTION_STOP
+            ) {
+                startService(intent)
+            } else {
+                ContextCompat.startForegroundService(this, intent)
+            }
+        } catch (e: Exception) {
+            toast("가상화면 명령 실패: ${e.message}")
+        }
+        handler.postDelayed({ refreshVdUi() }, 400)
+        handler.postDelayed({ refreshVdUi() }, 1500)
+    }
+
+    /** Shizuku 상태·가상화면 목록·주소를 갱신한다. 1초 틱과 Shizuku 리스너에서 불린다. */
+    private fun refreshVdUi() {
+        if (!::textVdShizukuStatus.isInitialized) return
+        val snap = ShizukuBridge.snapshot()
+        val ready = ShizukuStatus.isReady(snap)
+        textVdShizukuStatus.text = ShizukuStatus.shortStatus(snap) +
+            (snap.lastError?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+        textVdShizukuStatus.setTextColor(
+            ContextCompat.getColor(this, if (ready) R.color.ok else R.color.accent)
+        )
+        btnVdShizukuPermission.text = ShizukuStatus.actionButtonText(snap)
+
+        val displays = VirtualDisplayService.snapshotDisplays()
+        val running = VirtualDisplayService.isRunning
+        val port = prefs.vdPort
+        textVdApiStatus.text = if (running) {
+            "가상화면 API ● 실행 중 · 포트 $port · 가상화면 ${displays.size}/${VirtualDisplaySpec.MAX_DISPLAYS}" +
+                (VirtualDisplayService.lastError?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+        } else {
+            "가상화면 API ○ 꺼짐 — [＋ 가상화면 생성]을 누르면 켜져요"
+        }
+        textVdApiStatus.setTextColor(
+            ContextCompat.getColor(this, if (running) R.color.ok else R.color.text_dim)
+        )
+
+        val addrs = Net.tailscaleFirst()
+        textVdAddresses.text = if (addrs.isEmpty()) {
+            "이 폰의 IP를 찾지 못했어요 (Wi-Fi/Tailscale 확인)"
+        } else {
+            buildString {
+                append("API: ")
+                append(addrs.joinToString(", ") { "http://$it:$port" })
+                for (slot in 1..VirtualDisplaySpec.MAX_DISPLAYS) {
+                    append("\n가상화면 $slot 스트림: ")
+                    append(addrs.joinToString(", ") { "ws://$it:${VirtualDisplaySpec.slotPort(port, slot)}" })
+                }
+            }
+        }
+
+        val sig = displays.joinToString("|") {
+            "${it.displayId}:${it.slot}:${it.streaming}:${it.clients}:${it.width}x${it.height}"
+        } + "@" + VirtualDisplayService.lastStatus
+        if (sig != lastVdSignature) {
+            lastVdSignature = sig
+            renderVdRows(displays)
+        }
+    }
+
+    /** 활성 가상화면 목록을 행마다 [스트림 시작/중지] [앱 실행] [해제] 버튼과 함께 그린다. */
+    private fun renderVdRows(displays: List<VirtualDisplayInfo>) {
+        vdListContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        if (displays.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = "활성 가상화면 없음 — [＋ 가상화면 생성] (최대 ${VirtualDisplaySpec.MAX_DISPLAYS}개 · displayId 2, 3…)"
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_dim))
+                setPadding(0, (6 * density).toInt(), 0, 0)
+            }
+            vdListContainer.addView(tv)
+            return
+        }
+        for (d in displays) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, (8 * density).toInt(), 0, 0)
+            }
+            val title = TextView(this).apply {
+                text = "가상화면 ${d.slot} · displayId #${d.displayId} · ${d.width}x${d.height} (${d.dpi}dpi)" +
+                    (if (d.streaming) "\n● 스트리밍 중 · ${d.streamInfo} · 뷰어 ${d.clients}대 · ws://<IP>:${d.port}" else "\n○ 스트리밍 중지 · ws://<IP>:${d.port}") +
+                    (VirtualDisplayService.lastStatus.takeIf { it.contains("#${d.displayId}") }?.let { "\n$it" } ?: "")
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (d.streaming) R.color.ok else R.color.text_dim))
+            }
+            box.addView(title)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (4 * density).toInt() }
+            }
+            row.addView(vdRowButton(if (d.streaming) "■ 스트림 중지" else "▶ 스트림 시작", danger = d.streaming) {
+                sendVdAction(
+                    if (d.streaming) VirtualDisplayService.ACTION_STREAM_STOP else VirtualDisplayService.ACTION_STREAM_START,
+                    d.displayId
+                )
+            })
+            row.addView(vdRowButton("▶ 앱 실행", danger = false) {
+                sendVdAction(VirtualDisplayService.ACTION_LAUNCH, d.displayId, inputVdPackage.text.toString())
+            })
+            row.addView(vdRowButton("■ 해제", danger = true) {
+                sendVdAction(VirtualDisplayService.ACTION_RELEASE, d.displayId)
+            })
+            box.addView(row)
+            vdListContainer.addView(box)
+        }
+    }
+
+    private fun vdRowButton(label: String, danger: Boolean, onClick: () -> Unit): TextView {
+        val density = resources.displayMetrics.density
+        return TextView(this).apply {
+            text = label
+            textSize = 11f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(if (danger) R.drawable.bg_danger else R.drawable.bg_input)
+            setTextColor(
+                ContextCompat.getColor(this@MainActivity, if (danger) R.color.on_danger else R.color.accent)
+            )
+            layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
+                marginEnd = (4 * density).toInt()
+            }
+            setOnClickListener { onClick() }
+        }
     }
 
     /** v0.2.3: 공기계 화면 회전 버튼 문구 갱신 */
@@ -899,6 +1189,19 @@ class MainActivity : AppCompatActivity() {
            · 타이틀 바 왼쪽 🏠/🌍 배지를 탭하면 집/외부/자동 프로필을 순서대로 바꾸며 재연결합니다.
            · 연결하면 공기계가 자동으로 켜지고 잠금 해제를 시도합니다.
              메인폰 연결이 끊기면 공기계는 다시 화면이 꺼져 쉴 수 있습니다.
+
+        ※ 🧪 가상화면 PoC (Shizuku · v0.3.0-poc)
+           · 공기계 탭 맨 아래 [🧪 가상화면 PoC (Shizuku)] 카드를 펼쳐 씁니다.
+           · 사전 준비: 공기계에 Shizuku 앱 설치 → 개발자 옵션·무선 디버깅(또는 USB ADB)으로 Shizuku 시작
+             → 앱에서 [Shizuku 권한 허용] → 상태가 '✓ Shizuku 준비됨 · shell UID 2000' 이 되면 됩니다.
+           · [＋ 가상화면 생성] → 표시된 가상화면의 [▶ 앱 실행] → [▶ 스트림 시작].
+             가상화면은 displayId 2, 3… 의 독립 화면이고 물리 화면을 켜지 않아도 스트리밍됩니다(최대 2개 권장).
+           · 메인폰 뷰어: [고급 설정] → 화면 채널에서 [🧪 가상화면 1] 또는 [🧪 가상화면 2]를 고르면
+             같은 공기계 주소의 가상화면 포트(8766·8767)로 바로 연결됩니다.
+           · 외부 에이전트·미니PC(ADB/Tailscale): http://<공기계 IP>:8766/status · /displays ·
+             POST /displays/create · /displays/launch · /displays/input · /displays/stream ·
+             GET /displays/screenshot?displayId=2 를 써서 가상화면을 만들고 제어할 수 있습니다.
+             ADB 로 붙을 땐 `adb forward tcp:8766 tcp:8766` 후 http://127.0.0.1:8766/status 를 쓰면 됩니다.
 
         ※ 연결 방식
            · WebSocket + H.264: 공기계 앱이 직접 서버를 열고 MediaCodec 하드웨어 인코더로
