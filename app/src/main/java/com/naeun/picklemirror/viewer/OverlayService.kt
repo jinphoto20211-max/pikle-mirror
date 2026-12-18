@@ -404,22 +404,37 @@ class OverlayService : Service(), VideoSink {
     }
 
     /**
-     * v0.2.3: 가로↔세로 전환 — 90° 회전할 때는 영상 뷰의 가로/세로 크기를 바껴 끼우고 회전한다.
+     * v0.2.3: 가로↔세로 전환 — 영상 비율을 유지한 크기로 뷰를 맞추고,
+     * 90° 회전할 때는 영상 뷰의 가로/세로 크기를 바꿔 끼운 뒤 회전한다.
      * (회전된 뷰는 터치 좌표도 안드로이드가 뷰 로컬 좌표로 되돌려 주므로 터치 매핑은 그대로 맞는다)
      */
     private fun applyContentTransform() {
+        val holderW = holderWidthPx
+        val holderH = holderHeightPx
         val rotated = contentRotationDeg == 90 || contentRotationDeg == 270
+        val hasVideo = videoWidth > 0 && videoHeight > 0
+        var contentW = 0
+        var contentH = 0
+        if (hasVideo) {
+            // 회전하는 경우에는 회전 후 화면 기준(가로/세로 교환한 영상)을 창에 fitCenter 로 맞춘다
+            val boxW = if (rotated) videoHeight else videoWidth
+            val boxH = if (rotated) videoWidth else videoHeight
+            val box = Fit.fitCenter(boxW, boxH, holderW, holderH)
+            if (box != null) {
+                if (rotated) {
+                    contentW = box.height.toInt()
+                    contentH = box.width.toInt()
+                } else {
+                    contentW = box.width.toInt()
+                    contentH = box.height.toInt()
+                }
+            }
+        }
         for (v in listOfNotNull(image, videoView)) {
             val lp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
-            if (rotated) {
-                lp.width = holderHeightPx
-                lp.height = holderWidthPx
-                lp.gravity = Gravity.CENTER
-            } else {
-                lp.width = FrameLayout.LayoutParams.MATCH_PARENT
-                lp.height = FrameLayout.LayoutParams.MATCH_PARENT
-                lp.gravity = Gravity.CENTER
-            }
+            lp.width = if (contentW > 0) contentW else FrameLayout.LayoutParams.MATCH_PARENT
+            lp.height = if (contentH > 0) contentH else FrameLayout.LayoutParams.MATCH_PARENT
+            lp.gravity = Gravity.CENTER
             v.layoutParams = lp
             v.rotation = contentRotationDeg.toFloat()
         }
