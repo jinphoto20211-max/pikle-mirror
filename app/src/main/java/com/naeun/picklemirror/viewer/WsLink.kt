@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import com.naeun.picklemirror.Images
@@ -33,6 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - home: 집 주소만
  * - ext : 외부 주소만
  * - auto: 집 주소로 먼저 시도하고, 2.5초 안에 붙지 않으면 외부 주소로 자동 전환
+ *
+ * 0.2.2: 자동 재연결을 강화 — 연속 실패 시 지수 백오프([Backoff], 0.8초 → 1.6 → 3.2 … 최대 15초,
+ * 무작위 지터 포함)로 재시도하고, 오래 오소편 연결이 유지되다가 끊어진 경우는
+ * 백오프를 초기화한다.
  */
 class WsLink(private val prefs: Prefs) : Link {
 
@@ -40,7 +45,9 @@ class WsLink(private val prefs: Prefs) : Link {
         private const val TAG = "PickleMirrorWsLink"
         private const val DEFAULT_PORT = 8765
         private const val ATTEMPT_TIMEOUT_MS = 2500L
-        private const val RETRY_DELAY_MS = 3000L
+
+        /** 이 시간 이상 연결이 유지된 뒤 끊어진 경우는 안정적이었던 것으로 보고 백오프를 초기화 */
+        private const val STABLE_CONNECTION_MS = 3000L
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -84,6 +91,12 @@ class WsLink(private val prefs: Prefs) : Link {
     private var generation = 0
     private var attemptTimer: Runnable? = null
 
+    /** 연속으로 실패한 재연결 라운드 수 (백오프 지수) */
+    private var failStreak = 0
+
+    /** 현재 열린 소켓이 열린 시각 (안정적 유지 판정용, 0 = 열린 적 없음) */
+    private var openedAt = 0L
+
     override fun setTargetWidth(px: Int) {
         if (px > 0) targetWidth = px
     }
@@ -110,6 +123,8 @@ class WsLink(private val prefs: Prefs) : Link {
             return
         }
         cursor = 0
+        failStreak = 0
+        openedAt = 0L
         openNext()
     }
 
@@ -131,13 +146,15 @@ class WsLink(private val prefs: Prefs) : Link {
         val status = onStatusCb ?: return
 
         if (cursor >= candidates.size) {
-            status("연결 실패 · ${(RETRY_DELAY_MS / 1000)}초 후 재시도")
+            val delay = Backoff.delayMs(failStreak)
+            failStreak += 1
+            status("연결 실패 · ${Backoff.label(delay)} 후 재연결 (${failStreak}회째)")
             handler.postDelayed({
                 if (!stopped) {
                     cursor = 0
                     openNext()
                 }
-            }, RETRY_DELAY_MS)
+            }, delay)
             return
         }
 
@@ -156,6 +173,7 @@ class WsLink(private val prefs: Prefs) : Link {
                 }
                 cancelAttemptTimer()
                 cursor = 0
+                openedAt = SystemClock.elapsedRealtime()
                 status("연결됨 · $url")
                 webSocket.send(queryJson("hello"))
                 // 연결되면 공기계 화면을 자동으로 깨운다.
@@ -175,6 +193,7 @@ class WsLink(private val prefs: Prefs) : Link {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (gen != generation || stopped) return
                 cancelAttemptTimer()
+                markDisconnected()
                 cursor += 1
                 if (cursor < candidates.size) {
                     status("${t.message ?: "연결 실패"} · 다음 주소로 전환")
@@ -185,6 +204,7 @@ class WsLink(private val prefs: Prefs) : Link {
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (gen != generation || stopped) return
                 cancelAttemptTimer()
+                markDisconnected()
                 cursor += 1
                 openNext()
             }
@@ -211,6 +231,18 @@ class WsLink(private val prefs: Prefs) : Link {
     private fun cancelAttemptTimer() {
         attemptTimer?.let { handler.removeCallbacks(it) }
         attemptTimer = null
+    }
+
+    /**
+     * 열린 소켓이 끊어졌을 때 — 3초 이상 정상적으로 초를 받았다면
+     * 백오프를 초기화해 다음부터 빠르게 다시 연결하게 한다.
+     */
+    private fun markDisconnected() {
+        val since = openedAt
+        if (since > 0L && SystemClock.elapsedRealtime() - since >= STABLE_CONNECTION_MS) {
+            failStreak = 0
+        }
+        openedAt = 0L
     }
 
     // ------------------------------------------------------------ 바이너리 프레임
@@ -286,6 +318,9 @@ class WsLink(private val prefs: Prefs) : Link {
         )
         if (d.start()) {
             decoder = d
+            // 새 디코더는 키프레임부터 그린다 → 공기계에 IDR 을 바로 요청한다.
+            // (최소화 복원·표면 재생성 시 첫 화면 지연을 줄인다)
+            socket?.send(queryJson("keyframe"))
             onStatusCb?.invoke(
                 if (videoWidth > 0) "H.264 화면 · ${videoWidth}x${videoHeight}" else "H.264 화면"
             )
@@ -368,6 +403,7 @@ class WsLink(private val prefs: Prefs) : Link {
         stopped = true
         generation += 1
         cancelAttemptTimer()
+        handler.removeCallbacksAndMessages(null)
         releaseDecoder()
         releaseSurface()
         try {

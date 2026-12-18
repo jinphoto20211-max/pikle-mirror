@@ -73,8 +73,8 @@ class Prefs(context: Context) {
     }
 
     var viewerName: String
-        get() = sp.getString("viewer_name", "서브폰") ?: "서브폰"
-        set(v) = sp.edit().putString("viewer_name", v.ifBlank { "서브폰" }).apply()
+        get() = sp.getString("viewer_name", DeviceProfiles.DEFAULT_NAME) ?: DeviceProfiles.DEFAULT_NAME
+        set(v) = sp.edit().putString("viewer_name", v.ifBlank { DeviceProfiles.DEFAULT_NAME }).apply()
 
     var viewerMode: String
         get() = sp.getString("viewer_mode", MODE_WS) ?: MODE_WS
@@ -99,6 +99,105 @@ class Prefs(context: Context) {
     var wsAddress: String
         get() = sp.getString("ws_address", "") ?: ""
         set(v) = sp.edit().putString("ws_address", v.trim()).apply()
+
+    // ------------------------------------------------------------ 0.2.2 다중 기기 프로필
+
+    /**
+     * 저장된 공기계(기기) 프로필 목록. 아직 없으면 지금 설정 값으로 첫 기기를 만든다.
+     * (v0.2.1 이하에서 올라온 경우 기존 이름·주소가 그대로 '서브폰' 프로필이 된다)
+     */
+    fun deviceProfiles(): MutableList<DeviceProfile> {
+        val list = ProfileCodec.decode(sp.getString("device_profiles", "") ?: "")
+        if (list.isNotEmpty()) return list
+        val seed = DeviceProfile(
+            id = DeviceProfiles.DEFAULT_ID,
+            name = viewerName,
+            wsHome = wsHome,
+            wsExt = wsExt,
+            mcpUrl = mcpUrl
+        )
+        saveDeviceProfiles(listOf(seed))
+        if (!sp.contains("active_device_id")) {
+            sp.edit().putString("active_device_id", seed.id).apply()
+        }
+        return mutableListOf(seed)
+    }
+
+    fun saveDeviceProfiles(list: List<DeviceProfile>) {
+        sp.edit().putString("device_profiles", ProfileCodec.encode(list)).apply()
+    }
+
+    /** 지금 쓰고 있는(미니창이 연결하는) 기기 프로필 id */
+    var activeDeviceId: String
+        get() = sp.getString("active_device_id", DeviceProfiles.DEFAULT_ID) ?: DeviceProfiles.DEFAULT_ID
+        set(v) = sp.edit().putString("active_device_id", v).apply()
+
+    fun activeDeviceProfile(): DeviceProfile? =
+        DeviceProfiles.pickActive(deviceProfiles(), activeDeviceId)
+
+    /** 지금의 이름·주소 설정을 활성 기기 프로필에 저장한다. */
+    fun syncActiveDeviceProfile() {
+        val list = deviceProfiles()
+        val current = DeviceProfiles.pickActive(list, activeDeviceId) ?: DeviceProfile(
+            id = DeviceProfiles.DEFAULT_ID,
+            name = viewerName,
+            wsHome = wsHome,
+            wsExt = wsExt,
+            mcpUrl = mcpUrl
+        )
+        current.name = viewerName
+        current.wsHome = wsHome
+        current.wsExt = wsExt
+        current.mcpUrl = mcpUrl
+        DeviceProfiles.upsert(list, current)
+        saveDeviceProfiles(list)
+        if (activeDeviceId != current.id) activeDeviceId = current.id
+    }
+
+    /** 기기 프로필로 전환 — 이름·주소를 설정 필드에 복사한다. */
+    fun switchDeviceProfile(id: String): Boolean {
+        val list = deviceProfiles()
+        val profile = list.firstOrNull { it.id == id } ?: return false
+        activeDeviceId = id
+        viewerName = profile.name
+        wsHome = profile.wsHome
+        wsExt = profile.wsExt
+        mcpUrl = profile.mcpUrl
+        return true
+    }
+
+    /** 새 기기 프로필을 추가하고 바로 전환한다. */
+    fun addDeviceProfile(
+        name: String,
+        home: String = "",
+        ext: String = "",
+        mcp: String = ""
+    ): DeviceProfile? {
+        val list = deviceProfiles()
+        if (list.size >= DeviceProfiles.MAX_PROFILES) return null
+        val profile = DeviceProfile(
+            id = DeviceProfiles.newId(list),
+            name = name.trim().ifBlank { "공기계 ${list.size + 1}" },
+            wsHome = home.trim(),
+            wsExt = ext.trim(),
+            mcpUrl = mcp.trim()
+        )
+        list.add(profile)
+        saveDeviceProfiles(list)
+        // 새 기기는 주소가 비어 있으므로 연결 프로필을 집(기본)으로 돌려 둔다.
+        wsProfile = PROFILE_HOME
+        switchDeviceProfile(profile.id)
+        return profile
+    }
+
+    /** 기기 프로필 삭제. 마지막 한 대는 지울 수 없고 false. */
+    fun removeDeviceProfile(id: String): Boolean {
+        val list = deviceProfiles()
+        if (!DeviceProfiles.remove(list, id)) return false
+        saveDeviceProfiles(list)
+        if (activeDeviceId == id) switchDeviceProfile(list.first().id)
+        return true
+    }
 
     var mcpUrl: String
         get() = sp.getString("mcp_url", "") ?: ""

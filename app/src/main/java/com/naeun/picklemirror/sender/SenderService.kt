@@ -13,7 +13,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.app.KeyguardManager
 import android.os.PowerManager
+import android.provider.Settings
 import com.naeun.picklemirror.Notifs
+import com.naeun.picklemirror.PermissionStatus
 import com.naeun.picklemirror.Prefs
 import com.naeun.picklemirror.proto.StreamSize
 import com.naeun.picklemirror.proto.WireProtocol
@@ -249,7 +251,8 @@ class SenderService : Service() {
             },
             onConnected = { client -> onViewerConnected(client) },
             onText = { text -> handleCommand(text) },
-            onWake = { reason -> wakeFromHttp(reason) }
+            onWake = { reason -> wakeFromHttp(reason) },
+            statusProvider = { buildStatusJson() }
         ).also { it.start() }
 
         isRunning = true
@@ -274,6 +277,62 @@ class SenderService : Service() {
             // JPEG 경로: 마지막 화면을 바로 한 장 보내 첫 화면을 빨리 띄운다.
             lastJpeg?.let { client.sendBinary(WireProtocol.jpegFrame(it), keyFrame = true) }
         }
+    }
+
+    // ------------------------------------------------------------ 0.2.2 GET /status
+
+    /**
+     * `GET /status` 응답 — 권한 · 연결 · 스트리밍 상태를 경량 JSON 한 장으로.
+     * 프레임 경로와 무관하게 volatile 필드만 읽으므로 부하가 없다.
+     */
+    private fun buildStatusJson(): String {
+        val streamer = h264
+        val mode = when {
+            streamer != null -> "h264"
+            projection?.isRunning == true -> "jpeg"
+            isRunning -> "jpeg"
+            else -> "idle"
+        }
+        val spec = streamer?.spec
+        val accEnabled = MirrorAccessibilityService.instance != null ||
+            PermissionStatus.isAccessibilityEnabled(
+                try {
+                    Settings.Secure.getString(
+                        contentResolver,
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                    )
+                } catch (e: Exception) {
+                    null
+                }
+            )
+        val overlayAllowed = try {
+            Settings.canDrawOverlays(this)
+        } catch (e: Exception) {
+            false
+        }
+        val batteryFree = try {
+            getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(packageName) ?: false
+        } catch (e: Exception) {
+            false
+        }
+        return StatusApi.build(
+            listening = isRunning,
+            port = prefs.port,
+            clients = clientCount,
+            streamMode = mode,
+            streamWidth = spec?.width ?: 0,
+            streamHeight = spec?.height ?: 0,
+            streamFps = spec?.fps ?: if (mode == "jpeg") prefs.fps else 0,
+            streamBitrateKbps = spec?.bitrateKbps ?: 0,
+            streamInfo = streamInfo,
+            captureSource = captureSource,
+            accessibility = accEnabled,
+            overlay = overlayAllowed,
+            batteryUnrestricted = batteryFree,
+            projectionConsent = projectionActive,
+            viewerName = prefs.viewerName
+        )
     }
 
     private fun shutdown() {
@@ -660,6 +719,7 @@ class SenderService : Service() {
                 sendStatus(if (ok) "텍스트 전송" else "텍스트 전송 실패(입력창 포커스/접근성 확인)")
             }
             "hello" -> sendHello()
+            "keyframe", "sync" -> h264?.requestSyncFrame()
             "ping" -> {
                 val pong = JSONObject()
                 pong.put("type", "pong")

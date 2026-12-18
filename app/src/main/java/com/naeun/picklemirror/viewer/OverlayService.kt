@@ -74,6 +74,7 @@ class OverlayService : Service(), VideoSink {
     private val main = Handler(Looper.getMainLooper())
 
     private var root: View? = null
+    private var card: View? = null
     private var image: ImageView? = null
     private var videoView: TextureView? = null
     private var imageHolder: View? = null
@@ -86,7 +87,13 @@ class OverlayService : Service(), VideoSink {
     private var btnSize: TextView? = null
     private var btnCollapse: TextView? = null
     private var btnAlpha: TextView? = null
+    private var btnMin: TextView? = null
     private var alphaHint: TextView? = null
+
+    /** 0.2.2: 최소화(-) 상태 — 카드 대신 작은 알약([minPill])만 보인다. */
+    private var minPill: View? = null
+    private var minPillLabel: TextView? = null
+    private var minimized = false
 
     /** 미니창 투명도(%) — Prefs.overlayAlpha 와 항상 같이 간다. */
     private var alphaPercent = 100
@@ -232,7 +239,7 @@ class OverlayService : Service(), VideoSink {
             return
         }
         root = view
-
+        card = view.findViewById(R.id.card)
         image = view.findViewById(R.id.screenImage)
         videoView = view.findViewById(R.id.videoView)
         imageHolder = view.findViewById(R.id.imageHolder)
@@ -245,7 +252,10 @@ class OverlayService : Service(), VideoSink {
         btnSize = view.findViewById(R.id.btnSize)
         btnCollapse = view.findViewById(R.id.btnCollapse)
         btnAlpha = view.findViewById(R.id.btnAlpha)
+        btnMin = view.findViewById(R.id.btnMin)
         alphaHint = view.findViewById(R.id.alphaHint)
+        minPill = view.findViewById(R.id.minPill)
+        minPillLabel = view.findViewById(R.id.minPillLabel)
 
         titleName?.text = prefs.viewerName
         profileBadge?.text = profileIcon(prefs.wsProfile)
@@ -350,14 +360,18 @@ class OverlayService : Service(), VideoSink {
     }
 
     private fun wireTitleBar(view: View) {
-        // 타이틀 바 + 하단 바 어디를 잡아도 창을 끌 수 있다.
+        // 타이틀 바 + 하단 바 + 최소화 알약 어디를 잡아도 창을 끌 수 있다.
         // (버튼 위에서 시작해도 슬롭 이상 움직이면 드래그가 이긴다 — DraggableTitleBar)
-        for (id in intArrayOf(R.id.titleBar, R.id.navBar)) {
+        for (id in intArrayOf(R.id.titleBar, R.id.navBar, R.id.minPill)) {
             val bar = view.findViewById<View>(id)
             if (bar is DraggableTitleBar) {
                 bar.onDrag = { dx, dy -> moveWindow(dx, dy) }
             }
         }
+
+        // 0.2.2: 최소화(-) → 작은 알약만 남김. 알약을 탭하면 복원.
+        btnMin?.setOnClickListener { setMinimized(true) }
+        minPillLabel?.setOnClickListener { setMinimized(false) }
 
         view.findViewById<View>(R.id.btnSize).setOnClickListener {
             big = !big
@@ -392,6 +406,24 @@ class OverlayService : Service(), VideoSink {
         Prefs.PROFILE_EXT -> "🌍"
         Prefs.PROFILE_AUTO -> "🔄"
         else -> "🏠"
+    }
+
+    /**
+     * 0.2.2: 최소화(-) 토글 — 카드를 숨기고 작은 알약(아이콘 + 기기 이름)만 남긴다.
+     * 알약은 드래그로 이동할 수 있고, 탭하면 창을 복원한다. 연결(스트리밍)은 그대로 유지된다.
+     */
+    private fun setMinimized(min: Boolean) {
+        if (minimized == min) return
+        minimized = min
+        card?.visibility = if (min) View.GONE else View.VISIBLE
+        minPill?.visibility = if (min) View.VISIBLE else View.GONE
+        if (min) {
+            setTextRowVisible(false)
+            minPillLabel?.text = "▢ ${prefs.viewerName}"
+            lastStatus = "최소화 · 알약을 탭하면 복원"
+        } else {
+            lastStatus = "창 복원"
+        }
     }
 
     private fun cycleProfile() {
@@ -574,6 +606,7 @@ class OverlayService : Service(), VideoSink {
         link = null
         val name = prefs.viewerName
         titleName?.text = name
+        minPillLabel?.text = "▢ $name"
         profileBadge?.text = profileIcon(prefs.wsProfile)
         applyAlpha(prefs.overlayAlpha, save = false)
         startLink()

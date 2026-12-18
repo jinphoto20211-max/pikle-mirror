@@ -20,13 +20,13 @@
             android:background="@drawable/bg_title"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingEnd="2dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="0dp">
 
             <TextView
                 android:id="@+id/profileBadge"
-                android:layout_width="20dp"
-                android:layout_marginEnd="4dp"
+                android:layout_width="18dp"
+                android:layout_marginEnd="2dp"
                 android:layout_height="match_parent"
                 android:clickable="true"
                 android:focusable="true"
@@ -47,36 +47,49 @@
 
             <TextView
                 android:id="@+id/btnSize"
-                android:layout_width="28dp"
+                android:layout_width="24dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="⤢"
                 android:textColor="@color/text"
-                android:textSize="15sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/btnMenu"
-                android:layout_width="28dp"
+                android:layout_width="24dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="⋯"
                 android:textColor="@color/text"
-                android:textSize="16sp" />
+                android:textSize="15sp" />
+
+            <!-- 0.2.2: 최소화(-) — 창을 작은 알약(아이콘)으로 접고, 알약을 탭하면 복원 -->
+            <TextView
+                android:id="@+id/btnMin"
+                android:layout_width="24dp"
+                android:layout_height="40dp"
+                android:clickable="true"
+                android:contentDescription="최소화"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="−"
+                android:textColor="@color/text"
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/btnClose"
-                android:layout_width="28dp"
+                android:layout_width="24dp"
                 android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="✕"
                 android:textColor="@color/text"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
         </com.naeun.picklemirror.viewer.DraggableTitleBar>
 
         <FrameLayout
@@ -264,4 +277,31 @@
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- 0.2.2: 최소화(-) 상태 — 작은 아이콘·알약 토글. 끌어서 이동, 탭하면 창 복원 -->
+    <com.naeun.picklemirror.viewer.DraggableTitleBar
+        android:id="@+id/minPill"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_gravity="top|start"
+        android:background="@drawable/bg_pill"
+        android:elevation="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/minPillLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:contentDescription="창 복원"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="▢ 서브폰"
+            android:textColor="@color/text"
+            android:textSize="11sp" />
+    </com.naeun.picklemirror.viewer.DraggableTitleBar>
 </FrameLayout>

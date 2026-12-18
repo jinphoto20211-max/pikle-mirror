@@ -1,7 +1,7 @@
 # 피클 미러 (Pickle Mirror)
 
 메인폰 화면 위에 **둥근 카드형 미니창(플로팅 오버레이)** 을 띄워 **공기계 화면을 실시간으로 보고,
-미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.1 · H.264 60fps)
+미니창을 직접 탭·드래그해서 공기계를 조작**하는 안드로이드 앱입니다. (v0.2.2 · H.264 60fps)
 
 - APK 1개로 **메인폰(뷰어)** 과 **공기계(송신기)** 를 모두 지원합니다.
 - 공기계는 **접근성 서비스 1회 허용**만으로 루트·PC·Shizuku 없이 캡처와 터치가 됩니다.
@@ -11,7 +11,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| 미니창 | 둥근 모서리 + 그림자 카드, 어두운 타이틀 바(기기 이름 · 크기 전환 ⤢ · 앱 설정 ⋯ · 닫기 ✕), 타이틀 바 드래그로 이동 |
+| 미니창 | 둥근 모서리 + 그림자 카드, 어두운 타이틀 바(기기 이름 · 크기 전환 ⤢ · 앱 설정 ⋯ · 최소화 − · 닫기 ✕), 타이틀 바 드래그로 이동. `−` 를 누르면 작은 알약(▢ 이름)만 남고 알약을 끌거나 탭해 복원 |
 | 크기 | 작게(150dp) / 크게(320dp) 전환, 창 비율은 공기계 화면 비율에 맞춰 자동 |
 | 터치 | 창 안을 탭 → 공기계 탭, 끌기 → 스와이프 (정규화 좌표 0..1 전송) |
 | 하단 바 | 뒤로 ◀ / 홈 ● / 최근앱 ■ / 텍스트 보내기 ⌨ / 공기계 깨우기 ☀ / 투명도 순환 ◐ / 접기 ▾ |
@@ -22,6 +22,11 @@
 | 스트리밍 설정 (0.2.0) | **자동(H.264 우선) / H.264 전용 / 호환 JPEG** · 목표 FPS(15~60, 기본 60) · 해상도(가로 px, 기본 720) · 비트레이트(기본 6000kbps). H.264 불가·실패 시 JPEG 로 자동 폴백 |
 | 투명도·모서리 | H.264(TextureView)에서도 창 `LayoutParams.alpha` 와 둥근 모서리(`clipToOutline`)가 그대로 유지 |
 | 안정성 (0.2.1) | `TextureView` 에 `android:background` 를 주면 inflate 즉시 `UnsupportedOperationException` 으로 서비스가 죽는다 → 제거하고 검은 바탕은 부모 `imageHolder` 가 담당. 레이아웃 회귀 테스트(`LayoutXmlSafetyTest`) 추가 |
+| 권한 체크리스트 (0.2.2) | 메인 화면 맨 위 카드에 **접근성 서비스 · 다른 앱 위에 표시 · 배터리 최적화 제외 · 화면 캡처 동의** 4개를 한눈에 표시(`3/4 허용`). 꺼진 항목은 옆 버튼(`켜기/허용/제외/동의`) 한 번으로 해당 설정 화면 이동·시스템 승인 재요청. 화면 캡처 동의는 앱 재시작 시 시스템 팝업으로 재승인 필요 |
+| 최소화 알약 (0.2.2) | 미니창 타이틀 바에 `−` 버튼. 누르면 창이 작은 알약(`▢ 기기 이름`)만 남고, 알약을 **끌어 이동**하거나 **탭하면 창 복원**. 최소화 중에도 스트리밍 연결 유지(H.264 복원 시 IDR 즉시 요청) |
+| 다중 공기계 (0.2.2) | `Prefs` 에 여러 공기계 프로필(이름·🏠 집 주소·🌍 외부 주소·MCP 주소)을 저장. 뷰어 탭의 칩을 탭하면 그 기기로 바로 전환(떠 있는 미니창도 재연결), `＋ 이 기기 추가` / `현재 기기 삭제` |
+| 상태 API (0.2.2) | 공기계 `GET /status` — 권한 4종·연결 수·스트리밍(H.264/JPEG·해상도·fps·비트레이트)·캡처 방식·뷰어 이름을 경량 JSON 으로 반환 |
+| 자동 재연결 (0.2.2) | 뷰어 WebSocket 이 끊기면 0.8초 → 1.6 → 3.2 … 최대 15초 **지수 백오프(20% 지터)** 로 자동 재연결. 3초 이상 안정적으로 붙어 있다가 끊어진 경우는 백오프 초기화 |
 | 주소 2개 | 🏠 집(WiFi) / 🌍 외부(Tailscale) 주소를 따로 저장하고 **[🏠 집]·[🌍 외부]·[🔄 자동]** 스위치로 즉시 전환·재연결. 자동은 2.5초 안에 집 연결이 안 되면 외부로 넘어감. 타이틀 바 배지 탭으로도 전환 |
 | 모드 B | **HTTP MCP 폴링** — `android-remote-control-mcp`(ARC MCP) 같은 Streamable HTTP MCP 서버 `<url>/mcp` 에 JSON-RPC 로 스크린샷/터치 요청 (Bearer 토큰 지원) |
 | HTTP 깨우기 | 공기계 포트에 `GET /wake` 한 번으로 화면 점등·잠금 해제(외부 에이전트·curl 용). `GET /health` 로 상태 확인 |
@@ -31,7 +36,7 @@
 
 ## 설치
 
-**바로 다운로드:** [pikle-mirror-v0.2.1.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.1.apk) (폰에서 열어 설치)
+**바로 다운로드:** [pikle-mirror-v0.2.2.apk](https://github.com/jinphoto20211-max/pikle-mirror/raw/main/apk/pikle-mirror-v0.2.2.apk) (폰에서 열어 설치)
 
 - [Releases](https://github.com/jinphoto20211-max/pikle-mirror/releases) 페이지와 GitHub Actions 아티팩트(Actions → Build APK → Artifacts)에서도 받을 수 있습니다.
 - Android 8.0(API 26) 이상. release APK 는 debug 키로 서명되어 바로 설치됩니다.
@@ -50,10 +55,12 @@
 ## 2) 메인폰 (뷰어) 설정
 
 1. APK 설치 → **메인폰 (보기)** 탭
-2. **[표시 권한]** → '다른 앱 위에 표시' 허용
-3. 🏠 집(WiFi) 주소(예: `192.168.55.84:8765`)와 🌍 외부(Tailscale) 주소(예: `100.x.x.x:8765`)를 각각 입력
-4. **[🏠 집] / [🌍 외부] / [🔄 자동]** 중 하나 선택 (앱을 꺼도 유지, 누르면 열린 미니창이 바로 재연결)
-5. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
+2. 맨 위 **권한 체크리스트** 카드에서 네 항목(접근성 · 오버레이 · 배터리 최적화 제외 · 화면 캡처 동의) 상태를 확인하고 꺼진 항목은 옆 버튼으로 바로 복구
+3. **[표시 권한]** → '다른 앱 위에 표시' 허용
+4. **공기계 기기 프로필** 칩으로 기기를 전환하거나 `＋ 이 기기 추가` — 기기마다 이름·주소를 따로 저장
+5. 🏠 집(WiFi) 주소(예: `192.168.55.84:8765`)와 🌍 외부(Tailscale) 주소(예: `100.x.x.x:8765`)를 각각 입력
+6. **[🏠 집] / [🌍 외부] / [🔄 자동]** 중 하나 선택 (앱을 꺼도 유지, 누르면 열린 미니창이 바로 재연결)
+7. **[미니창 띄우기]** → 화면 위에 미니창이 뜹니다
 
 ## 3) 자동 깨우기
 
@@ -68,6 +75,17 @@
 ```bash
 curl http://192.168.55.84:8765/wake     # → {"ok":true,"msg":"woken"}
 curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clients":0}
+curl http://192.168.55.84:8765/status   # → 권한·연결·스트리밍 상태 JSON (0.2.2)
+```
+
+`/status` 응답 예:
+
+```json
+{"ok":true,"service":"pickle-mirror","version":"0.2.2","listening":true,"port":8765,"clients":1,
+ "stream":{"mode":"h264","width":720,"height":1560,"fps":60,"bitrateKbps":6000,"info":"H.264 720x1560 · 60fps"},
+ "capture":"MediaProjection(H.264)",
+ "permissions":{"accessibility":true,"overlay":true,"batteryOptimizationIgnored":true,"projectionConsent":true},
+ "viewerName":"서브폰"}
 ```
 
 - 화면을 켜고 잠금 해제를 시도한 뒤 약 **15초 유지**하고 자동으로 풀립니다(연결 없는 단발 호출 대응).
@@ -96,6 +114,7 @@ curl http://192.168.55.84:8765/health   # → {"ok":true,"listening":true,"clien
 {"type":"text","text":"안녕하세요"}
 {"type":"wake"}                        // 공기계 화면 켜기 + 잠금 해제 시도
 {"type":"sleep"}                       // 화면 유지 락 해제 (다시 슬립 가능)
+{"type":"keyframe"}                    // 0.2.2: 다음 프레임을 IDR 로 요청 (최소화 복원·디코더 재생성 시)
 {"type":"config","fps":12,"quality":70,"maxWidth":720}            // JPEG 경로
 {"type":"config","streamFps":60,"streamWidth":720,"streamBitrate":6000}  // H.264 경로
 ```
@@ -120,8 +139,11 @@ GitHub Actions(`.github/workflows/build-apk.yml`)가 push 시 Debug/Release APK 
 ./gradlew assembleRelease                     # release APK (debug 키 서명)
 ```
 
-단위 테스트(`app/src/test`)는 Android 없이 도는 순수 Kotlin 검증입니다 — 바이너리 프레이밍/예전 JPEG 호환,
-Annex-B SPS·PPS 분리와 SPS 해석(ffmpeg 로 만든 실제 SPS 벡터), fitCenter·레터박스 좌표 계산, 해상도 스케일 규칙.
+단위 테스트(`app/src/test`, 총 60개)는 Android 없이 도는 순수 Kotlin 검증입니다 — 바이너리 프레이밍/예전 JPEG 호환,
+Annex-B SPS·PPS 분리와 SPS 해석(ffmpeg 로 만든 실제 SPS 벡터), fitCenter·레터박스 좌표 계산, 해상도 스케일 규칙,
+레이아웃 XML 안전성(`LayoutXmlSafetyTest`·`V022LayoutTest`), 권한 체크리스트 판정(`PermissionStatusTest`),
+기기 프로필 직렬화(`DeviceProfilesTest`), 재연결 백오프(`BackoffTest`), `GET /status` JSON(`StatusApiTest`)과
+실제 소켓 HTTP 응답(`MirrorWsServerHttpTest`).
 
 ## 알려진 제약
 

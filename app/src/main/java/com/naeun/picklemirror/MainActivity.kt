@@ -9,8 +9,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -64,6 +66,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var inputPort: EditText
     private lateinit var textSenderStatus: TextView
     private lateinit var textAddresses: TextView
+
+    // ---- v0.2.2 권한 체크리스트 카드 ----
+    private lateinit var textChecklistSummary: TextView
+    private lateinit var textCheckAccessibility: TextView
+    private lateinit var btnFixAccessibility: TextView
+    private lateinit var textCheckOverlay: TextView
+    private lateinit var btnFixOverlay: TextView
+    private lateinit var textCheckBattery: TextView
+    private lateinit var btnFixBattery: TextView
+    private lateinit var textCheckProjection: TextView
+    private lateinit var btnFixProjection: TextView
+
+    // ---- v0.2.2 다중 기기 프로필 ----
+    private lateinit var profileChips: LinearLayout
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -134,6 +150,17 @@ class MainActivity : AppCompatActivity() {
         textSenderStatus = findViewById(R.id.textSenderStatus)
         textAddresses = findViewById(R.id.textAddresses)
 
+        textChecklistSummary = findViewById(R.id.textChecklistSummary)
+        textCheckAccessibility = findViewById(R.id.textCheckAccessibility)
+        btnFixAccessibility = findViewById(R.id.btnFixAccessibility)
+        textCheckOverlay = findViewById(R.id.textCheckOverlay)
+        btnFixOverlay = findViewById(R.id.btnFixOverlay)
+        textCheckBattery = findViewById(R.id.textCheckBattery)
+        btnFixBattery = findViewById(R.id.btnFixBattery)
+        textCheckProjection = findViewById(R.id.textCheckProjection)
+        btnFixProjection = findViewById(R.id.btnFixProjection)
+        profileChips = findViewById(R.id.profileChips)
+
         findViewById<TextView>(R.id.textHelp).text = helpText()
 
         tabViewer.setOnClickListener { selectTab(viewer = true) }
@@ -143,12 +170,20 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnStartViewer).setOnClickListener { startViewer() }
         findViewById<Button>(R.id.btnStopViewer).setOnClickListener { stopViewer() }
 
-        findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        findViewById<Button>(R.id.btnAccessibility).setOnClickListener { openAccessibilitySettings() }
         findViewById<Button>(R.id.btnStartSender).setOnClickListener { startSender() }
         findViewById<Button>(R.id.btnStopSender).setOnClickListener { stopSender() }
         findViewById<Button>(R.id.btnProjection).setOnClickListener { requestProjection() }
+
+        // v0.2.2: 권한 체크리스트 — 꺼진 항목은 버튼 한 번으로 해당 설정으로 이동/재요청
+        btnFixAccessibility.setOnClickListener { openAccessibilitySettings() }
+        btnFixOverlay.setOnClickListener { requestOverlayPermission() }
+        btnFixBattery.setOnClickListener { requestIgnoreBatteryOptimization() }
+        btnFixProjection.setOnClickListener { requestProjection() }
+
+        // v0.2.2: 다중 기기 프로필
+        findViewById<TextView>(R.id.btnAddProfile).setOnClickListener { addDeviceProfile() }
+        findViewById<TextView>(R.id.btnDeleteProfile).setOnClickListener { deleteActiveDeviceProfile() }
 
         // 주소 스위치: 누르면 바로 저장하고, 미니창이 떠 있으면 새 주소로 재연결
         radioHome.setOnClickListener { switchProfile(Prefs.PROFILE_HOME) }
@@ -184,6 +219,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         syncAlpha()
+        refreshChecklist()
+        renderProfileChips()
         handler.post(statusTicker)
     }
 
@@ -226,6 +263,165 @@ class MainActivity : AppCompatActivity() {
         inputStreamWidth.setText(prefs.streamMaxWidth.toString())
         inputStreamBitrate.setText(prefs.streamBitrateKbps.toString())
         syncAlpha()
+        renderProfileChips()
+    }
+
+    // ------------------------------------------------------------ v0.2.2 다중 기기 프로필
+
+    /** 저장된 공기계 프로필을 칩으로 그린다. 탭하면 그 기기로 전환. */
+    private fun renderProfileChips() {
+        val list = prefs.deviceProfiles()
+        val active = DeviceProfiles.pickActive(list, prefs.activeDeviceId)?.id
+        profileChips.removeAllViews()
+        val density = resources.displayMetrics.density
+        for (p in list) {
+            val selected = p.id == active
+            val chip = TextView(this).apply {
+                text = if (selected) "● ${p.name}" else p.name
+                textSize = 12f
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (selected) R.color.accent else R.color.text
+                    )
+                )
+                setBackgroundResource(if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip)
+                gravity = Gravity.CENTER
+                setPadding(
+                    (12 * density).toInt(),
+                    (7 * density).toInt(),
+                    (12 * density).toInt(),
+                    (7 * density).toInt()
+                )
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { switchDeviceProfile(p.id) }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.marginEnd = (6 * density).toInt()
+            chip.layoutParams = lp
+            profileChips.addView(chip)
+        }
+    }
+
+    /** 기기 프로필 전환 — 이름·주소를 불러오고 떠 있는 미니창을 새 기기로 재연결 */
+    private fun switchDeviceProfile(id: String) {
+        if (id == prefs.activeDeviceId) {
+            toast("이미 '${prefs.viewerName}' 기기를 쓰고 있어요")
+            return
+        }
+        savePrefs()
+        if (!prefs.switchDeviceProfile(id)) return
+        loadPrefs()
+        restartOverlayIfRunning()
+        toast("📱 '${prefs.viewerName}' 기기로 전환")
+    }
+
+    private fun addDeviceProfile() {
+        savePrefs()
+        val profile = prefs.addDeviceProfile("")
+        if (profile == null) {
+            toast("기기는 최대 ${DeviceProfiles.MAX_PROFILES}대까지 저장할 수 있어요")
+            return
+        }
+        loadPrefs()
+        restartOverlayIfRunning()
+        toast("새 기기 '${profile.name}' 추가 — 이름과 주소를 입력해 주세요")
+    }
+
+    private fun deleteActiveDeviceProfile() {
+        val name = prefs.viewerName
+        if (!prefs.removeDeviceProfile(prefs.activeDeviceId)) {
+            toast("마지막 기기는 삭제할 수 없어요")
+            return
+        }
+        loadPrefs()
+        restartOverlayIfRunning()
+        toast("'$name' 기기를 삭제했어요")
+    }
+
+    /** 떠 있는 미니창이 있으면 새 설정(기기·주소)으로 재연결 */
+    private fun restartOverlayIfRunning() {
+        if (!OverlayService.isRunning) return
+        try {
+            startService(
+                Intent(this, OverlayService::class.java).apply {
+                    action = OverlayService.ACTION_RESTART
+                }
+            )
+        } catch (e: Exception) {
+            // 무시
+        }
+    }
+
+    // ------------------------------------------------------------ v0.2.2 권한 체크리스트
+
+    /** 네 가지 권한 상태를 읽어 카드에 반영한다. 1초 틱·onResume 마다 불린다. */
+    private fun refreshChecklist() {
+        val batteryFree = try {
+            getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName)
+                ?: false
+        } catch (e: Exception) {
+            false
+        }
+        val accSetting = try {
+            Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            )
+        } catch (e: Exception) {
+            null
+        }
+        val accEnabled = MirrorAccessibilityService.instance != null ||
+            PermissionStatus.isAccessibilityEnabled(accSetting)
+        val overlayAllowed = try {
+            Settings.canDrawOverlays(this)
+        } catch (e: Exception) {
+            false
+        }
+        val projectionConsent = SenderService.projectionActive
+
+        val items = PermissionStatus.checklist(
+            accessibility = accEnabled,
+            overlay = overlayAllowed,
+            batteryUnrestricted = batteryFree,
+            projectionConsent = projectionConsent
+        )
+        textChecklistSummary.text = PermissionStatus.summary(items)
+        textChecklistSummary.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (PermissionStatus.allGranted(items)) R.color.ok else R.color.accent
+            )
+        )
+        for (item in items) {
+            when (item.key) {
+                PermissionStatus.KEY_ACCESSIBILITY ->
+                    renderCheckRow(textCheckAccessibility, btnFixAccessibility, item, "켜기")
+                PermissionStatus.KEY_OVERLAY ->
+                    renderCheckRow(textCheckOverlay, btnFixOverlay, item, "허용")
+                PermissionStatus.KEY_BATTERY ->
+                    renderCheckRow(textCheckBattery, btnFixBattery, item, "제외")
+                PermissionStatus.KEY_PROJECTION ->
+                    renderCheckRow(textCheckProjection, btnFixProjection, item, "동의")
+            }
+        }
+    }
+
+    private fun renderCheckRow(
+        status: TextView,
+        action: TextView,
+        item: PermissionStatus.Item,
+        actionWhenOff: String
+    ) {
+        status.text = (if (item.granted) "✓ " else "○ ") + item.label
+        status.setTextColor(
+            ContextCompat.getColor(this, if (item.granted) R.color.ok else R.color.text_dim)
+        )
+        action.text = if (item.granted) "설정" else actionWhenOff
     }
 
     /** 설정값(미니창 ◐ 로 바뀐 값 포함)을 슬라이더에 다시 채운다. */
@@ -265,16 +461,7 @@ class MainActivity : AppCompatActivity() {
     private fun switchProfile(profile: String) {
         savePrefs()
         prefs.wsProfile = profile
-        if (OverlayService.isRunning) {
-            val intent = Intent(this, OverlayService::class.java).apply {
-                action = OverlayService.ACTION_RESTART
-            }
-            try {
-                startService(intent)
-            } catch (e: Exception) {
-                // 무시
-            }
-        }
+        restartOverlayIfRunning()
         toast(
             when (profile) {
                 Prefs.PROFILE_HOME -> "🏠 집 주소로 전환"
@@ -308,6 +495,8 @@ class MainActivity : AppCompatActivity() {
         inputStreamFps.text.toString().toIntOrNull()?.let { prefs.streamFps = it }
         inputStreamWidth.text.toString().toIntOrNull()?.let { prefs.streamMaxWidth = it }
         inputStreamBitrate.text.toString().toIntOrNull()?.let { prefs.streamBitrateKbps = it }
+        // 지금 편집 중인 이름·주소를 활성 기기 프로필에 함께 저장
+        prefs.syncActiveDeviceProfile()
     }
 
     private fun refreshStatus() {
@@ -356,6 +545,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             addresses.joinToString("\n") { "ws://$it:$port" }
         }
+
+        // 권한 체크리스트도 같이 갱신 (설정 화면에서 돌아오면 바로 반영)
+        refreshChecklist()
     }
 
     // ------------------------------------------------------------ 동작
@@ -452,6 +644,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+            toast("접근성 설정을 열지 못했어요")
+        }
+    }
+
+    /** v0.2.2: 배터리 최적화 제외 요청 — 시스템 팝업을 띄우고, 안 열리면 설정 목록으로 이동 */
+    private fun requestIgnoreBatteryOptimization() {
+        val already = try {
+            getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName)
+                ?: false
+        } catch (e: Exception) {
+            false
+        }
+        if (already) {
+            toast("이미 배터리 최적화에서 제외돼 있어요")
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e: Exception) {
+                // 무시
+            }
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e2: Exception) {
+                toast("배터리 최적화 설정을 열지 못했어요")
+            }
+        }
+    }
+
     private fun askNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33) {
             val granted = ContextCompat.checkSelfPermission(
@@ -479,7 +712,12 @@ class MainActivity : AppCompatActivity() {
 
         2) 메인폰(보기) 준비
            · 메인폰에 같은 APK를 설치하고 '메인폰(보기)' 탭을 엽니다.
+           · 맨 위 [권한 체크리스트] 카드에서 접근성 서비스 · 다른 앱 위에 표시 ·
+             배터리 최적화 제외 · 화면 캡처 동의 4개 상태를 한눈에 보고, 꺼진 항목은
+             옆 버튼(켜기/허용/제외/동의) 한 번으로 해당 설정으로 이동합니다.
            · [표시 권한]으로 '다른 앱 위에 표시'를 허용합니다.
+           · [공기계 기기 프로필]에서 여러 공기계(이름·집/외부/MCP 주소)를 칩으로 저장하고
+             탭 한 번으로 전환합니다. ＋ 이 기기 추가 / 현재 기기 삭제로 관리합니다.
            · 🏠 집(WiFi) 주소와 🌍 외부(Tailscale) 주소를 각각 넣어 두고,
              🏠 집 / 🌍 외부 / 🔄 자동 중 하나를 고릅니다. (앱을 꺼도 계속 저장됨)
            · 🔄 자동은 집 주소로 먼저 붙고, 2.5초 안에 안 되면 외부 주소로 넘어갑니다.
@@ -488,7 +726,9 @@ class MainActivity : AppCompatActivity() {
            · [🏠 집] / [🌍 외부] 스위치를 누르면 열려 있는 미니창이 바로 재연결됩니다.
 
         3) 미니창 조작
-           · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, ✕ 로 닫기.
+           · 타이틀 바를 끌어서 위치 이동, ⤢ 로 크게/작게, − 로 최소화, ✕ 로 닫기.
+           · − (최소화) 를 누르면 창이 작은 알약(▢ 기기 이름)만 남습니다.
+             알약을 끌어 이동하고, 탭하면 창이 다시 펼쳐집니다. 최소화 중에도 연결은 유지됩니다.
            · 창 안을 탭하면 공기계에 탭, 끌면 스와이프가 전달됩니다.
            · 하단 ◀ ● ■ 는 뒤로/홈/최근앱, ⌨ 는 텍스트 보내기, ☀ 는 공기계 깨우기, ◐ 는 투명도 순환(100→75→50→35%), ▾ 는 접기.
            · 타이틀 바 왼쪽 🏠/🌍 배지를 탭하면 집/외부/자동 프로필을 순서대로 바꾸며 재연결합니다.
@@ -501,11 +741,14 @@ class MainActivity : AppCompatActivity() {
            · WebSocket + JPEG(호환): 예전 방식. 5~15fps, 접근성 캡처일 때는 더 느립니다.
            · HTTP MCP: android-remote-control-mcp 같은 MCP 서버 주소를 넣어 폴링 (1~3fps).
              주소 예: http://100.64.0.5:8080/mcp , 토큰이 있으면 함께 입력.
+           · 연결이 끊기면 0.8초 → 1.6초 → 3.2초 … 최대 15초 지수 백오프로 자동 재연결합니다.
+             오래 정상 동작하다 끊어진 경우는 백오프를 초기화해 바로 다시 붙습니다.
 
-        ※ 외부에서 화면 깨우기 (HTTP)
+        ※ 외부에서 화면 깨우기 · 상태 확인 (HTTP)
            · 공기계 '송신 중' 상태에서 같은 주소로 아래처럼 부르면 화면을 켜고 잠금을 풀어 봅니다.
              curl http://192.168.x.x:8765/wake       → {"ok":true,"msg":"woken"}
              curl http://192.168.x.x:8765/health     → {"ok":true,"listening":true,"clients":0}
+             curl http://192.168.x.x:8765/status     → 권한·연결·스트리밍 상태 JSON (v0.2.2)
            · 깨운 뒤 약 15초 화면을 유지했다가 자동으로 풀립니다(잠금 방식이 '없음/스와이프'일 때).
 
         ※ 참고

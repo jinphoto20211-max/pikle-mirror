@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * WebSocket 업그레이드가 아닌 일반 HTTP 요청도 받는다 (외부 에이전트가 curl 로 부르는 용도):
  *  - `GET /wake`   → onWake("http") 로 화면 켜기·잠금 해제 → {"ok":true,"msg":"woken"}
  *  - `GET /health` → 상태 확인 {"ok":true,...}
+ *  - `GET /status` → v0.2.2: 권한·연결·스트리밍 상태 JSON ([statusProvider] 가 만들어 준다)
  *  - `GET /`       → {"ok":true}
  */
 class MirrorWsServer(
@@ -36,7 +37,8 @@ class MirrorWsServer(
     private val onCountChanged: (Int) -> Unit,
     private val onConnected: (Client) -> Unit,
     private val onText: (String) -> Unit,
-    private val onWake: (String) -> Unit = {}
+    private val onWake: (String) -> Unit = {},
+    private val statusProvider: (() -> String)? = null
 ) {
 
     companion object {
@@ -339,6 +341,8 @@ class MirrorWsServer(
             }
             path == "/health" ->
                 Triple(200, "OK", "{\"ok\":true,\"listening\":true,\"clients\":${clients.size}}")
+            path == "/status" ->
+                Triple(200, "OK", buildStatusJson())
             path == "/" ->
                 Triple(200, "OK", "{\"ok\":true,\"service\":\"pickle-mirror\"}")
             else ->
@@ -360,6 +364,18 @@ class MirrorWsServer(
             Log.d(TAG, "http response failed: ${e.message}")
         }
         Log.i(TAG, "http $method $path -> $code")
+    }
+
+    /** `/status` 본문 — [statusProvider] 가 없거나 실패하면 최소 상태만 돌려준다. */
+    private fun buildStatusJson(): String {
+        val provided = try {
+            statusProvider?.invoke()
+        } catch (e: Exception) {
+            Log.w(TAG, "statusProvider failed", e)
+            null
+        }
+        if (!provided.isNullOrBlank()) return provided
+        return "{\"ok\":true,\"listening\":$running,\"clients\":${clients.size}}"
     }
 
     private fun readHandshake(input: InputStream): String? {
